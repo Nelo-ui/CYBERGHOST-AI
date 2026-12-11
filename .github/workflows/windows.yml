@@ -1,0 +1,58 @@
+name: windows-build
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - 'vibe/**'
+    paths-ignore:
+      - '**.md'
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install mingw-w64 cross toolchain
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq g++-mingw-w64-x86-64 zip
+
+      - name: Build Windows binary (hybrid: same sources as Linux)
+        run: bash scripts/build_windows.sh
+
+      - name: Package plug-and-play zip
+        run: |
+          mkdir -p pkg/cybergost-ai
+          cp build/cybergost-ai.exe pkg/cybergost-ai/
+          cp README.md pkg/cybergost-ai/
+          (cd pkg && zip -q -r ../cybergost-ai-windows-x86_64.zip cybergost-ai)
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CYBERGHOST-AI-windows
+          path: cybergost-ai-windows-x86_64.zip
+          if-no-files-found: error
+
+      - name: Publish pre-release with Windows exe
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="win-v${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --prerelease \
+            --title "CYBERGHOST AI Windows (build $GITHUB_RUN_NUMBER)" \
+            --notes "Versao hibrida Windows/Linux: o mesmo nucleo C++20 corre em ambas as plataformas (platform_win32/ + platform_linux/).
+
+          Executavel estatico x86_64: extrair o zip e correr 'cybergost-ai.exe' (zero dependencias).
+
+          NOTA (pt-PT): para o modo daemon usar 'cybergost-ai.exe --daemon'; as mutacoes auto-compiladas geram .dll atraves de LoadLibrary." \
+            cybergost-ai-windows-x86_64.zip

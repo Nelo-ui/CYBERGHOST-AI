@@ -1,9 +1,24 @@
 # CYBERGHOST AI
 
 Sovereign, self-evolving AI engine. Zero external dependencies: pure C++20/C11,
-no package managers, no frameworks. Runs natively on Linux (x86_64/ARM64) as a
-foreground service or detached daemon; the same core sources build for Android
-(NDK) and Windows (Win32) via the platform layers.
+no package managers, no frameworks. **Hybrid Windows/Linux core**: the exact
+same sources run on Linux (x86_64/ARM64), Windows (x86_64 via mingw or cl.exe)
+and Android (NDK); only the thin platform shell differs
+(`platform_linux/`, `platform_win32/`, `platform_android/`).
+
+## Downloads (plug and play)
+
+Every push to CI publishes ready-to-run binaries:
+
+| Platform | Download |
+|---|---|
+| Android (APK) | **[Latest APK release](https://github.com/Nelo-ui/CYBERGHOST-AI/releases/tag/apk-v4)** — install: transfer to device and open, or `adb install -r CYBERGHOST-AI-0.1.0-arm64.apk` |
+| Windows (x86_64, static exe) | **[Windows releases](https://github.com/Nelo-ui/CYBERGHOST-AI/releases)** — pick the newest `win-v<N>` tag, download `cybergost-ai-windows-x86_64.zip`, extract, run `cybergost-ai.exe` |
+| Linux (tarball) | Build artifacts on each run under **Actions > linux-build**, or `bash scripts/build.sh` |
+
+NOTA (pt-PT): cada build novo publica um pre-release novo (`apk-v<N>` /
+`win-v<N>`); o link acima aponta para a versao atual e a lista completa vive
+em [Releases](https://github.com/Nelo-ui/CYBERGHOST-AI/releases).
 
 Sovereign Owner: **CYBERGHOST**. No code change, tool creation, or weight
 mutation is ever executed without a valid Ed25519 signature issued by the
@@ -78,7 +93,9 @@ Or the classic path: `make` / `make test`.
 CI also builds and publishes:
 - a Linux tarball (`CYBERGHOST-AI-linux`) as a workflow artifact;
 - a signed, installable **Android APK** as a GitHub pre-release on every
-  build (see `Actions > android-apk > Releases`).
+  build (see the [APK release](https://github.com/Nelo-ui/CYBERGHOST-AI/releases/tag/apk-v4));
+- a **Windows x86_64 exe** as a `win-v<N>` pre-release on every build
+  (see the [Releases page](https://github.com/Nelo-ui/CYBERGHOST-AI/releases)).
 
 ## Android (APK plug and play)
 
@@ -93,6 +110,10 @@ No Gradle, no Java code, no dependencies: a NativeActivity (`hasCode=false`)
 that boots the engine (Gatekeeper self-test, Watchdog journal in the app data
 dir) and renders the status dashboard with imgui_lite. Includes `arm64-v8a`
 (real devices) and `x86_64` (emulator).
+
+APK install link (latest CI build):
+[apk-v4 — CYBERGHOST-AI-0.1.0-arm64.apk](https://github.com/Nelo-ui/CYBERGHOST-AI/releases/tag/apk-v4).
+Sideload: transferir para o dispositivo e abrir, ou `adb install -r`.
 
 **NOTA CRITICA (pt-PT):** `targetSdkVersion 28` e intencional — permite
 `dlopen` de bibliotecas mutadas no diretorio de dados da app (instalacao por
@@ -118,6 +139,35 @@ export CG_STATE_DIR=./cg_state
 
 Interactive mode: run `./build/cg_main` with no arguments (REPL, same
 commands, `quit` to exit).
+
+## Windows (hybrid plug and play)
+
+The same core sources compile to a native Windows binary — no POSIX emulation,
+no WSL, no dependencies:
+
+```sh
+# Cross-build from Linux (CI does this automatically):
+sudo apt-get install g++-mingw-w64-x86-64
+bash scripts/build_windows.sh     # -> build/cybergost-ai.exe (fully static)
+
+# On native Windows: open a Developer Command Prompt and run
+#   cl /std:c++20 /O2 /I. kernel\*.cpp security_cybergost\*.cpp ...
+# or use MinGW with scripts/build_windows.sh (set CG_WIN_CXX=g++).
+```
+
+What is hybrid:
+- `apps/cg_main.cpp`, the entire kernel, tensor engine, memory engine and
+  evolution compiler are shared verbatim between Windows and Linux.
+- `platform_win32/cg_win_service.cpp` mirrors the Linux daemon shell with pure
+  Win32: `FreeConsole` daemonization, `SetConsoleCtrlHandler` stop handling,
+  `SetErrorMode` crash hygiene.
+- Mutations compile to `.dll` artifacts loaded with `LoadLibrary`
+  (`ev_hotswap.cpp`); the sandbox spawns candidates through `CreateProcess`.
+- The Watchdog uses `AddVectoredExceptionHandler` (SEH) instead of POSIX
+  signals; the state journal format is identical on both platforms.
+
+Download: see the newest `win-v<N>` pre-release on the
+[Releases page](https://github.com/Nelo-ui/CYBERGHOST-AI/releases).
 
 ## Security notes (pt-PT)
 
@@ -150,6 +200,7 @@ $CG_STATE_DIR/
 - Android: compile the same sources with the NDK against
   `platform_android/`; `dlopen` restrictions on API 24+ require the mutated
   libraries to live in the app's writable directory.
-- Windows: build with `cl /std:c++20` or MinGW; `platform_win32/` provides the
-  service shell; the Watchdog uses SEH/vectored exception handlers instead of
-  POSIX signals.
+- Windows: `bash scripts/build_windows.sh` (mingw-w64 cross-build from Linux)
+  or `cl /std:c++20` on native Windows; `platform_win32/` provides the service
+  shell; the Watchdog uses SEH/vectored exception handlers instead of POSIX
+  signals.

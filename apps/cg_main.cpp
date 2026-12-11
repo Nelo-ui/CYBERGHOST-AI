@@ -24,6 +24,8 @@
 #include <sys/types.h>
 #if !defined(_WIN32)
 #include "../platform_linux/cg_linux_service.hpp"
+#else
+#include "../platform_win32/cg_win_service.hpp"
 #endif
 
 using namespace cg;
@@ -506,9 +508,7 @@ int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         if (Str(argv[i]) == "--daemon") daemon_mode = true;
     }
-#if !defined(_WIN32)
     platform::install_termination_handlers();
-#endif
     const char* state = getenv("CG_STATE_DIR");
     if (!state || !*state) state = "cg_state";
 
@@ -528,7 +528,6 @@ int main(int argc, char** argv) {
     }
 
     // Detached daemon: supervision loop with heartbeat, no stdin REPL.
-#if !defined(_WIN32)
     if (daemon_mode) {
         Str derr;
         if (!platform::daemonize(&derr)) {
@@ -545,7 +544,7 @@ int main(int argc, char** argv) {
         host.swapper.shutdown(true);
         return 0;
     }
-#endif
+
     // Single-command mode: cg_main <command> [args...]
     if (argc > 1) {
         Str err;
@@ -604,9 +603,7 @@ int main(int argc, char** argv) {
     print_help();
     char line[2048];
     while (true) {
-#if !defined(_WIN32)
         if (platform::stop_requested()) break;
-#endif
         watchdog::heartbeat(0);
         printf("\ncg> ");
         if (!fgets(line, sizeof line, stdin)) break;
