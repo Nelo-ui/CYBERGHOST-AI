@@ -62,12 +62,43 @@ Good, or automatic rollback on crash/degradation.
 Every applied mutation is a distinct artifact (`<module>_<nonce>.so`), so the
 rollback target always holds the exact previous binary.
 
-## Build & run (Linux)
+## Build & run (Linux) -- plug and play
+
+One command (builds and runs the full test suite):
 
 ```sh
-make            # builds build/cg_main
-make test       # builds and runs all six test suites
+bash scripts/build.sh
+CG_STATE_DIR=./cg_state ./build/cg_main status
+CG_STATE_DIR=./cg_state ./build/cg_main          # interactive REPL
+CG_STATE_DIR=./cg_state ./build/cg_main --daemon # detached supervision
 ```
+
+Or the classic path: `make` / `make test`.
+
+CI also builds and publishes:
+- a Linux tarball (`CYBERGHOST-AI-linux`) as a workflow artifact;
+- a signed, installable **Android APK** as a GitHub pre-release on every
+  build (see `Actions > android-apk > Releases`).
+
+## Android (APK plug and play)
+
+```sh
+# With ANDROID_SDK_HOME (platforms;android-28, build-tools) and
+# ANDROID_NDK_HOME (r25+) installed:
+bash scripts/build_android.sh
+adb install -r build-apk/CYBERGHOST-AI-0.1.0-arm64.apk
+```
+
+No Gradle, no Java code, no dependencies: a NativeActivity (`hasCode=false`)
+that boots the engine (Gatekeeper self-test, Watchdog journal in the app data
+dir) and renders the status dashboard with imgui_lite. Includes `arm64-v8a`
+(real devices) and `x86_64` (emulator).
+
+**NOTA CRITICA (pt-PT):** `targetSdkVersion 28` e intencional — permite
+`dlopen` de bibliotecas mutadas no diretorio de dados da app (instalacao por
+sideload). Em `targetSdk >= 29` o Android bloqueia execucao de codigo em
+diretorias gravaveis. O keystore do APK e gerado on-the-fly (desenvolvimento);
+em producao, assinar com a chave do Owner.
 
 Host usage:
 

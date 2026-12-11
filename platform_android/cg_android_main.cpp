@@ -1,0 +1,199 @@
+// ============================================================================
+//  CYBERGHOST AI -- platform_android/cg_android_main.cpp
+//  Native Android entry point (pure NDK, no Java, no Gradle). The engine
+//  boots inside a NativeActivity:
+//    - Gatekeeper boot self-test (sovereignty check on device start),
+//    - Watchdog journal in the app's internal data directory,
+//    - supervisor heartbeat loop,
+//    - status dashboard rendered with imgui_lite into the ANativeWindow
+//      through a software framebuffer (pixel-doubled for readability).
+//
+//  NOTA CRITICA (pt-PT): a auto-compilacao de mutacoes requer dlopen de
+//  libraries geradas em runtime; no Android isto exige targetSdk <= 28
+//  (instalacao por sideload). Em targetSdk >= 29 o Android bloqueia a
+//  execucao de codigo em diretorias gravaveis da app. O APK plug-and-play
+//  usa targetSdk 28 exatamente por isso.
+// ============================================================================
+#include <android_native_app_glue.h>
+#include <android/native_window.h>
+#include <android/log.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <cstdio>
+
+#include "../security_cybergost/cybergost_gatekeeper.hpp"
+#include "../security_cybergost/cg_watchdog.hpp"
+#include "../kernel/cg_log.hpp"
+#include "../ui/imgui_lite.hpp"
+
+using namespace cg;
+using namespace cg::ui;
+
+// ---------------------------------------------------------------------------
+// Colors (0x00RRGGBB; alpha applied by the rasterizer).
+// ---------------------------------------------------------------------------
+static const u32 kColorBg     = 0xff101014u;
+static const u32 kColorPanel  = 0xff1a1a24u;
+static const u32 kColorFrame  = 0xff3d3d58u;
+static const u32 kColorText   = 0xffe6e6f0u;
+static const u32 kColorDim    = 0xff8a8aa8u;
+static const u32 kColorAccent = 0xff00d0a0u;
+static const u32 kColorWarn   = 0xffe0b030u;
+static const u32 kColorError  = 0xffe05050u;
+
+struct HostState {
+    bool   booted = false;
+    bool   safe_mode = false;
+    u32    abi_epoch = CG_ABI_EPOCH;
+    u32    crashes = 0;
+    char   data_dir[256] = {};
+};
+
+// ---------------------------------------------------------------------------
+// Boot / teardown.
+// ---------------------------------------------------------------------------
+static void host_boot(struct android_app* app, HostState* hs) {
+    const char* dir = app->activity->internalDataPath;
+    if (!dir || !*dir) dir = "/data/local/tmp";
+    snprintf(hs->data_dir, sizeof hs->data_dir, "%s/cg_state", dir);
+    // mkdir -p equivalent: single level is enough (data dir exists).
+    mkdir(hs->data_dir, 0700);
+
+    CG_LOG_INFO("HOST", "CYBERGHOST AI boot (data: %s)", hs->data_dir);
+    hs->safe_mode = !Gatekeeper::instance().boot_self_test();
+    if (hs->safe_mode) {
+        Gatekeeper::instance().enter_safe_mode("boot self-test failed");
+        CG_LOG_ERROR("HOST", "SAFE MODE: evolucao desativada por omissao");
+    }
+    if (!watchdog::init(hs->data_dir)) {
+        CG_LOG_ERROR("HOST", "watchdog init failed");
+    }
+    watchdog::register_slot(0, 2000000000LL);
+    hs->crashes = watchdog::total_crashes();
+    hs->booted = true;
+}
+
+static void host_teardown() {
+    watchdog::shutdown();
+}
+
+// ---------------------------------------------------------------------------
+// Dashboard rendering. Virtual framebuffer at half resolution, pixel-doubled
+// into the ANativeWindow buffer.
+// ---------------------------------------------------------------------------
+static void draw_dashboard(DrawList& dl, f32 w, f32 h, const HostState& hs) {
+    dl.rect(0, 0, w, h, kColorBg);
+
+    // Header panel.
+    dl.rect(0, 0, w, 22, kColorPanel);
+    dl.frame(0, 0, w, 22, kColorFrame, 1.0f);
+    dl.text(6, 7, "CYBERGHOST AI", kColorAccent);
+
+    f32 y = 30;
+    dl.text(6, y, "SOVEREIGN OWNER: CYBERGHOST", kColorText);
+    y += 14;
+
+    char line[96];
+    snprintf(line, sizeof line, "ABI EPOCH   : %u", hs.abi_epoch);
+    dl.text(6, y, line, kColorDim); y += 14;
+
+    snprintf(line, sizeof line, "SAFE MODE   : %s", hs.safe_mode ? "YES" : "no");
+    dl.text(6, y, line, hs.safe_mode ? kColorError : kColorDim); y += 14;
+
+    snprintf(line, sizeof line, "WATCHDOG    : crashes=%u", hs.crashes);
+    dl.text(6, y, line, kColorDim); y += 14;
+
+    snprintf(line, sizeof line, "STATE DIR   : %s", hs.data_dir);
+    dl.text(6, y, line, kColorDim); y += 14;
+
+    // Status panel.
+    const f32 panel_h = h - y - 12;
+    if (panel_h > 40) {
+        dl.frame(6, y, w - 12, panel_h, kColorFrame, 1.0f);
+        dl.text(12, y + 8, hs.safe_mode
+                ? "MUTATIONS BLOCKED (SAFE MODE)"
+                : "EVOLUTION GATE: OWNER SIGNATURE REQUIRED",
+                hs.safe_mode ? kColorError : kColorWarn);
+        dl.text(12, y + 24, "propose -> sign -> apply -> hot-swap", kColorDim);
+    }
+}
+
+static void render(struct android_app* app, const HostState& hs) {
+    ANativeWindow* win = (ANativeWindow*)app->window;
+    if (!win) return;
+
+    ANativeWindow_Buffer buf;
+    if (ANativeWindow_lock(win, &buf, nullptr) != 0) return;
+
+    const bool rgba = buf.format == WINDOW_FORMAT_RGBA_8888;
+    if (rgba) {
+        // Virtual framebuffer at half resolution, then pixel-doubled.
+        const usize vw = (usize)buf.width / 2;
+        const usize vh = (usize)buf.height / 2;
+        Vec<u32> vfb;
+        vfb.resize(vw * vh);
+
+        DrawList dl;
+        draw_dashboard(dl, (f32)vw, (f32)vh, hs);
+        rasterize(dl, vfb.data(), vw, vh, vw);
+
+        u32* dst = (u32*)buf.bits;
+        const i64 stride = buf.stride;
+        for (i64 y = 0; y < (i64)buf.height; ++y) {
+            const u32* src = vfb.data() + (usize)(y / 2) * vw;
+            u32* row = dst + y * stride;
+            for (i64 x = 0; x < (i64)buf.width; ++x) {
+                const u32 px = src[x / 2];
+                // Rasterizer emits 0x00RRGGBB; the window wants 0xAABBGGRR.
+                row[x] = 0xff000000u
+                       | ((px & 0x0000ffu) << 16)
+                       | (px & 0x00ff00u)
+                       | ((px & 0xff0000u) >> 16);
+            }
+        }
+    }
+    ANativeWindow_unlockAndPost(win);
+}
+
+// ---------------------------------------------------------------------------
+// Glue callbacks + main loop.
+// ---------------------------------------------------------------------------
+static void handle_cmd(struct android_app* app, int32_t cmd) {
+    (void)app;
+    switch (cmd) {
+        case APP_CMD_START:
+            CG_LOG_INFO("HOST", "APP_CMD_START");
+            break;
+        case APP_CMD_RESUME:
+        case APP_CMD_PAUSE:
+        case APP_CMD_STOP:
+            break;
+        case APP_CMD_DESTROY:
+            CG_LOG_INFO("HOST", "APP_CMD_DESTROY");
+            break;
+        default:
+            break;
+    }
+}
+
+void android_main(struct android_app* app) {
+    HostState hs;
+    app->onAppCmd = handle_cmd;
+
+    int events;
+    struct android_poll_source* source;
+    while (app->destroyRequested == 0) {
+        while (ALooper_pollAll(hs.booted ? 500 : 0, nullptr, &events,
+                               (void**)&source) >= 0) {
+            if (source != nullptr) source->process(app, source);
+        }
+        if (!hs.booted) {
+            if (app->window != nullptr) host_boot(app, &hs);
+            continue;
+        }
+        watchdog::heartbeat(0);
+        hs.crashes = watchdog::total_crashes();
+        render(app, hs);
+    }
+    host_teardown();
+}
