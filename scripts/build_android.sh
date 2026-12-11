@@ -87,7 +87,7 @@ BASE="$OUT_DIR/base.apk"
 
 # --- 3. Add native libraries -------------------------------------------------
 echo "== [3/4] package native libs"
-(cd "$OUT_DIR/libs" && zip -q -r "$BASE" lib)
+(cd "$OUT_DIR" && mv libs lib && zip -q -r "$BASE" lib && mv lib libs)
 
 # --- 4. Align + sign ----------------------------------------------------------
 echo "== [4/4] zipalign + apksigner"
@@ -106,7 +106,7 @@ APK_ARM="$OUT_DIR/CYBERGHOST-AI-$VERSION-arm64.apk"
 # x86_64 build for emulators.
 if [ -f "$OUT_DIR/libs/x86_64/libcybergost.so" ]; then
     cp "$BASE" "$OUT_DIR/base_x86.apk"
-    (cd "$OUT_DIR/libs" && zip -q -d "$OUT_DIR/base_x86.apk" "lib/arm64-v8a/*" || true)
+    (cd "$OUT_DIR" && mv libs lib && zip -q -d "$OUT_DIR/base_x86.apk" "lib/arm64-v8a/*" && mv lib libs) || true
     "$ZIPALIGN" -f 4 "$OUT_DIR/base_x86.apk" "$OUT_DIR/aligned_x86.apk"
     "$APKSIGNER" sign --ks "$KS" --ks-pass pass:cybergost --key-pass pass:cybergost \
         --out "$OUT_DIR/CYBERGHOST-AI-$VERSION-x86_64.apk" "$OUT_DIR/aligned_x86.apk"
