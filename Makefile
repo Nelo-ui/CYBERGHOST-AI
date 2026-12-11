@@ -54,6 +54,9 @@ build/t_tensor: tests/t_tensor.cpp $(LIB_OBJS)
 build/t_memory: tests/t_memory.cpp $(LIB_OBJS)
 	$(CXX) $(CXXFLAGS) $< $(LIB_OBJS) -o $@ $(LDFLAGS)
 
+build/t_llm: tests/t_llm.cpp $(LIB_OBJS)
+	$(CXX) $(CXXFLAGS) $< $(LIB_OBJS) -o $@ $(LDFLAGS)
+
 # t_evolution embeds the Gatekeeper + Ed25519 sources directly, so the
 # corresponding objects must be excluded from the link.
 EVOLUTION_OBJS := $(filter-out build/security_cybergost/cybergost_gatekeeper.o,$(LIB_OBJS))
@@ -63,7 +66,7 @@ build/t_evolution: tests/t_evolution.cpp $(EVOLUTION_OBJS)
 build/t_ui: tests/t_ui.cpp build/ui/imgui_lite.o build/kernel/cg_log.o build/kernel/cg_base.o
 	$(CXX) $(CXXFLAGS) $< $(filter %.o,$^) -o $@
 
-TESTS := t_kernel t_security t_tensor t_memory t_evolution t_ui
+TESTS := t_kernel t_security t_tensor t_memory t_llm t_evolution t_ui
 
 test: $(TESTS:%=build/%)
 	@for t in $(TESTS); do \

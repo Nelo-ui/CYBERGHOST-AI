@@ -100,20 +100,55 @@ bool GgufFile::open(const char* path, Str* err) {
         u32 vt = 0;
         if (!c.u32_(&vt)) return false;
         switch (vt) {
-            case 0: { u8 v;  if (!c.u8_(&v))  return false; kv.vt = GgufKv::VT::U8;  kv.u = v; break; }
-            case 1: { u8 v;  if (!c.u8_(&v))  return false; kv.vt = GgufKv::VT::I8;  kv.i = (i64)(i8)v; break; }
-            case 2: { u16 v; if (!c.u16_(&v)) return false; kv.vt = GgufKv::VT::U16; kv.u = v; break; }
-            case 3: { u16 v; if (!c.u16_(&v)) return false; kv.vt = GgufKv::VT::I16; kv.i = (i64)(i16)v; break; }
-            case 4: { u32 v; if (!c.u32_(&v)) return false; kv.vt = GgufKv::VT::U32; kv.u = v; break; }
-            case 5: { u32 v; if (!c.u32_(&v)) return false; kv.vt = GgufKv::VT::I32; kv.i = (i64)(i32)v; break; }
-            case 6: { u64 v; if (!c.u64_(&v)) return false; kv.vt = GgufKv::VT::U64; kv.u = v; break; }
-            case 7: { u64 v; if (!c.u64_(&v)) return false; kv.vt = GgufKv::VT::I64; kv.i = (i64)v; break; }
+            case 0: { u8 v;  if (!c.u8_(&v))  return false; kv.vt = GgufKv::VT::U8;  kv.u = v; kv.i = (i64)(i8)v; break; }
+            case 1: { u8 v;  if (!c.u8_(&v))  return false; kv.vt = GgufKv::VT::I8;  kv.i = (i64)(i8)v; kv.u = (u64)kv.i; break; }
+            case 2: { u16 v; if (!c.u16_(&v)) return false; kv.vt = GgufKv::VT::U16; kv.u = v; kv.i = (i64)(i16)v; break; }
+            case 3: { u16 v; if (!c.u16_(&v)) return false; kv.vt = GgufKv::VT::I16; kv.i = (i64)(i16)v; kv.u = (u64)kv.i; break; }
+            case 4: { u32 v; if (!c.u32_(&v)) return false; kv.vt = GgufKv::VT::U32; kv.u = v; kv.i = (i64)(i32)v; break; }
+            case 5: { u32 v; if (!c.u32_(&v)) return false; kv.vt = GgufKv::VT::I32; kv.i = (i64)(i32)v; kv.u = (u64)kv.i; break; }
+            case 6: { u64 v; if (!c.u64_(&v)) return false; kv.vt = GgufKv::VT::U64; kv.u = v; kv.i = (i64)v; break; }
+            case 7: { u64 v; if (!c.u64_(&v)) return false; kv.vt = GgufKv::VT::I64; kv.i = (i64)v; kv.u = (u64)kv.i; break; }
             case 8: { f32 v; if (!c.f32_(&v)) return false; kv.vt = GgufKv::VT::F32; kv.f = v; break; }
             case 9: { f64 v; if (!c.f64_(&v)) return false; kv.vt = GgufKv::VT::F64; kv.f = v; break; }
             case 10:{ u8 v;  if (!c.u8_(&v))  return false; kv.vt = GgufKv::VT::Bool; kv.b = v != 0; break; }
             case 11:{          if (!c.str(&kv.s)) return false; kv.vt = GgufKv::VT::Str; break; }
+            case 12: {
+                // Array: u32 elem type, u64 count, then flat elements. Nested
+                // arrays are not produced by any known writer and are rejected.
+                kv.vt = GgufKv::VT::Arr;
+                u32 evt = 0;
+                if (!c.u32_(&evt)) return false;
+                u64 count = 0;
+                if (!c.u64_(&count)) return false;
+                if (count > (1ull << 24)) {
+                    if (err) *err = "GGUF: array too large";
+                    return false;
+                }
+                for (u64 e = 0; e < count; ++e) {
+                    GgufKv el;
+                    switch (evt) {
+                        case 0: { u8 v;  if (!c.u8_(&v))  return false; el.vt = GgufKv::VT::U8;  el.u = v; el.i = (i64)(i8)v; break; }
+                        case 1: { u8 v;  if (!c.u8_(&v))  return false; el.vt = GgufKv::VT::I8;  el.i = (i64)(i8)v; el.u = (u64)el.i; break; }
+                        case 2: { u16 v; if (!c.u16_(&v)) return false; el.vt = GgufKv::VT::U16; el.u = v; el.i = (i64)(i16)v; break; }
+                        case 3: { u16 v; if (!c.u16_(&v)) return false; el.vt = GgufKv::VT::I16; el.i = (i64)(i16)v; el.u = (u64)el.i; break; }
+                        case 4: { u32 v; if (!c.u32_(&v)) return false; el.vt = GgufKv::VT::U32; el.u = v; el.i = (i64)(i32)v; break; }
+                        case 5: { u32 v; if (!c.u32_(&v)) return false; el.vt = GgufKv::VT::I32; el.i = (i64)(i32)v; el.u = (u64)el.i; break; }
+                        case 6: { u64 v; if (!c.u64_(&v)) return false; el.vt = GgufKv::VT::U64; el.u = v; el.i = (i64)v; break; }
+                        case 7: { u64 v; if (!c.u64_(&v)) return false; el.vt = GgufKv::VT::I64; el.i = (i64)v; el.u = (u64)el.i; break; }
+                        case 8: { f32 v; if (!c.f32_(&v)) return false; el.vt = GgufKv::VT::F32; el.f = v; break; }
+                        case 9: { f64 v; if (!c.f64_(&v)) return false; el.vt = GgufKv::VT::F64; el.f = v; break; }
+                        case 10:{ u8 v;  if (!c.u8_(&v))  return false; el.vt = GgufKv::VT::Bool; el.b = v != 0; break; }
+                        case 11:{          if (!c.str(&el.s)) return false; el.vt = GgufKv::VT::Str; break; }
+                        default:
+                            if (err) *err = "GGUF: unsupported array element type";
+                            return false;
+                    }
+                    kv.arr.push((GgufKv&&)el);
+                }
+                break;
+            }
             default:
-                if (err) *err = "GGUF: unsupported kv type (arrays not accepted)";
+                if (err) *err = "GGUF: unsupported kv type";
                 return false;
         }
         kvs_.push((GgufKv&&)kv);

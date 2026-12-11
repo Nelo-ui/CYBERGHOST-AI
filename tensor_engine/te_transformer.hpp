@@ -39,6 +39,15 @@ public:
     const ModelConfig& config() const { return cfg_; }
     usize generated() const { return pos_; }
 
+    // Clears the KV cache and position counter (start of a new generation).
+    void reset() {
+        if (!loaded_) return;
+        cache_.reset(cfg_.n_layers,
+                     AttentionConfig{cfg_.n_heads, cfg_.head_dim, cfg_.n_kv_heads},
+                     cfg_.max_seq);
+        pos_ = 0;
+    }
+
 private:
     ModelConfig cfg_;
     KvCache cache_;

@@ -14,13 +14,14 @@ namespace te {
 struct GgufKv {
     Str key;
     // Value variants (subset of GGUF spec used by LLM weights).
-    enum class VT : u8 { U8, I8, U16, I16, U32, I32, U64, I64, F32, F64, Bool, Str };
+    enum class VT : u8 { U8, I8, U16, I16, U32, I32, U64, I64, F32, F64, Bool, Str, Arr };
     VT vt = VT::U32;
     u64   u = 0;      // unsigned / int slots (i values stored two's complement)
     i64   i = 0;
     f64   f = 0.0;
     bool  b = false;
     Str   s;
+    Vec<GgufKv> arr;  // VT::Arr: flat array of scalar/string elements
 };
 
 struct GgufTensorInfo {
