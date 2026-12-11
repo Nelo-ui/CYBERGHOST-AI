@@ -33,7 +33,7 @@ LOCAL_SRC_FILES := \
     ../../evolution_compiler/ev_sandbox.cpp \
     ../../evolution_compiler/ev_toolchain.cpp \
     ../../ui/imgui_lite.cpp \
-    cg_android_main.cpp
+    ../cg_android_main.cpp
 
 LOCAL_LDLIBS    := -llog -landroid -ldl
 LOCAL_STATIC_LIBRARIES := android_native_app_glue
