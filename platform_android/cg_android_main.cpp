@@ -212,6 +212,15 @@ static f32 g_evo_loss_before = 0.0f, g_evo_loss_candidate = 0.0f;
 static u64 g_evo_nonce = 0;
 static Vec<u8> g_evo_payload;
 static Vec<u8> g_evo_sig;
+
+template <typename T>
+static void vec_copy(Vec<T>& dst, const Vec<T>& src) {
+    dst.clear();
+    for (usize i = 0; i < src.size(); ++i) dst.push(src[i]);
+}
+static bool str_contains(const Str& s, const char* needle) {
+    return strstr(s.c_str(), needle) != nullptr;
+}
 static bool g_evo_signed = false;
 static bool g_auto = false;
 static u64 g_auto_last_ns = 0;
@@ -225,8 +234,8 @@ static char* sig_hex(const u8 h[32]) {
 
 static void evo_propose() {
     if (g_evo_payload.size()) { g_status = "PROPOSAL PENDING (sign/apply first)"; return; }
-    g_prev_w = g_model_w;
-    g_evo_candidate = g_model_w;
+    vec_copy(g_prev_w, g_model_w);
+    vec_copy(g_evo_candidate, g_model_w);
     const usize idx = (usize)(rng_next() % kWSIZE);
     const f32 delta = ((f32)((i64)(rng_next() % 1000) - 500)) / 1000.0f * 0.6f;
     g_evo_candidate[idx] += delta;
@@ -234,7 +243,7 @@ static void evo_propose() {
     g_evo_loss_candidate = model_loss(g_evo_candidate);
     g_evo_nonce = (u64)now_ns();
 
-    EvolutionProposal p;
+    ev::EvolutionProposal p;
     p.nonce = g_evo_nonce;
     p.epoch = CG_ABI_EPOCH;
     p.target = "ondevice/xor_mlp";
@@ -243,7 +252,7 @@ static void evo_propose() {
     snprintf(src, sizeof src,
              "{\"mut\":\"w[%zu]+=%.4f\",\"gen\":%u,\"w_sha256\":\"%s\"}",
              idx, delta, g_generation,
-             sig_hex([] { u8 t[32]; sha256(g_evo_candidate.data(), kWSIZE * 4, t); return t; }()));
+             sig_hex(([] { static u8 t[32]; sha256(g_evo_candidate.data(), kWSIZE * 4, t); return t; })()));
     p.source = src;
     p.impact = "single-weight stochastic mutation; auto-rollback on degradation";
     p.benchmark.type = Json::Type::Obj;
@@ -282,7 +291,6 @@ static void evo_sign() {
     msg.push_bytes(&plen, 8);
     msg.push_bytes(g_evo_payload.data(), g_evo_payload.size());
     if (!owner_tool::sign_message(priv, msg.data(), msg.size(), sig)) { g_status = "SIGN FAILED"; return; }
-    g_evo_sig.assign(sig, sig + 64) ? void(0) : void(0);
     for (usize i = 0; i < 64; ++i) g_evo_sig.push(sig[i]);
     g_evo_signed = true;
     g_status = "SIGNED by CYBERGHOST (dev owner sim)";
@@ -301,10 +309,10 @@ static void evo_apply() {
         return;
     }
     u8 bh[32];
-    bundle_hash(g_evo_payload, bh);
+    ev::bundle_hash(g_evo_payload, bh);
     if (!gk.consume_token(d.token, bh)) { g_status = "TOKEN REJECTED"; return; }
 
-    g_model_w = g_evo_candidate;
+    vec_copy(g_model_w, g_evo_candidate);
     g_generation++;
     g_loss = model_loss(g_model_w);
     g_bench_ns = model_bench_ns(g_model_w);
@@ -313,7 +321,7 @@ static void evo_apply() {
 
     if (g_loss > g_evo_loss_before * 1.05f + 1e-7f) {
         // Degradation -> automatic rollback to the last good weights.
-        g_model_w = g_prev_w;
+        vec_copy(g_model_w, g_prev_w);
         g_generation--;
         g_loss = model_loss(g_model_w);
         model_save();
@@ -330,7 +338,7 @@ static void evo_apply() {
 
 static void evo_rollback() {
     if (!g_prev_w.size()) { g_status = "NO LAST-GOOD WEIGHTS"; return; }
-    g_model_w = g_prev_w;
+    vec_copy(g_model_w, g_prev_w);
     g_loss = model_loss(g_model_w);
     if (g_generation) g_generation--;
     model_save();
@@ -378,7 +386,7 @@ static void host_boot(struct android_app* app, HostState* hs) {
         model_save();
         CG_LOG_INFO("MODEL", "fresh model initialized (loss %.4f)", g_loss);
     }
-    g_prev_w = g_model_w;
+    vec_copy(g_prev_w, g_model_w);
     g_bench_ns = model_bench_ns(g_model_w);
     hs->booted = true;
 }
@@ -471,7 +479,7 @@ static void draw_evolve_page(DrawList& dl, f32 w, f32 h, const HostState& hs) {
     dl.text(6, y, line, kColorDim); y += 14;
     if (!g_status.empty()) {
         dl.text(6, y, g_status.c_str(),
-                g_status.find("DENIED") != Str::npos ? kColorError : kColorWarn);
+                str_contains(g_status, "DENIED") ? kColorError : kColorWarn);
         y += 14;
     }
     if (hs.safe_mode) {
@@ -674,7 +682,7 @@ static void process_action(int action, HostState* hs) {
             model_init_random(g_model_w);
             g_generation = 0;
             g_loss = model_loss(g_model_w);
-            g_prev_w = g_model_w;
+            vec_copy(g_prev_w, g_model_w);
             g_evo_payload.clear(); g_evo_sig.clear(); g_evo_signed = false;
             model_save();
             g_status = "MODEL RESET";
