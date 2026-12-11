@@ -1,15 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  CYBERGHOST AI: Android manifest (NativeActivity, no Java code).
-  targetSdkVersion 28 e intencional (pt-PT): permite dlopen de bibliotecas
-  geradas pelo motor de evolucao no diretorio de dados da app. Em
-  targetSdk >= 29 o Android bloqueia execucao de codigo em diretorias
-  gravaveis. Instalacao por sideload.
+  CYBERGHOST AI: Android manifest.
+  UI: plain android.* Views (MainActivity) -- stable on every device, real
+  keyboard input, no custom rasterizer. Inference, Gatekeeper and evolution
+  live in libcybergost.so behind the Engine JNI facade.
+
+  NOTA (pt-PT): targetSdkVersion 28 e intencional — permite dlopen de
+  bibliotecas geradas pelo motor de evolucao no diretorio de dados da app
+  (instalacao por sideload). Em targetSdk >= 29 o Android bloqueia execucao
+  de codigo em diretorias gravaveis.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-          package="ai.cybergost.engine"
-          android:versionCode="1"
-          android:versionName="0.1.0">
+          package="com.cybergost.ai"
+          android:versionCode="2"
+          android:versionName="0.2.0">
 
     <uses-sdk android:minSdkVersion="21" android:targetSdkVersion="28"/>
 
@@ -17,17 +21,16 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
 
     <application
-        android:label="CYBERGHOST AI"
+        android:label="CYBERGOST AI"
         android:hasCode="true"
         android:extractNativeLibs="true">
         <activity
-            android:name="android.app.NativeActivity"
-            android:label="CYBERGHOST AI"
+            android:name=".MainActivity"
+            android:label="CYBERGOST AI"
             android:exported="true"
-            android:screenOrientation="portrait"
-            android:configChanges="orientation|keyboardHidden|screenSize">
-            <meta-data android:name="android.app.lib_name"
-                       android:value="cybergost"/>
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|keyboardHidden">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>

@@ -1,4 +1,5 @@
 # CYBERGHOST AI -- Android build (ndk-build, zero external deps).
+# JNI glue: native UI backend for MainActivity (Engine.java facade).
 LOCAL_PATH := $(call my-dir)
 
 include $(CLEAR_VARS)
@@ -32,12 +33,8 @@ LOCAL_SRC_FILES := \
     ../../evolution_compiler/ev_proposal.cpp \
     ../../evolution_compiler/ev_sandbox.cpp \
     ../../evolution_compiler/ev_toolchain.cpp \
-    ../../ui/imgui_lite.cpp \
-    ../cg_android_main.cpp
+    ../cg_jni_main.cpp
 
-LOCAL_LDLIBS    := -llog -landroid -ldl
-LOCAL_STATIC_LIBRARIES := android_native_app_glue
+LOCAL_LDLIBS    := -llog -ldl
 
 include $(BUILD_SHARED_LIBRARY)
-
-$(call import-module,android/native_app_glue)
