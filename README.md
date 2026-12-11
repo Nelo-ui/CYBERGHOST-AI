@@ -12,7 +12,7 @@ Every push to CI publishes ready-to-run binaries:
 
 | Platform | Download |
 |---|---|
-| Android (APK) | **[Latest APK release](https://github.com/Nelo-ui/CYBERGHOST-AI/releases/tag/apk-v4)** — install: transfer to device and open, or `adb install -r CYBERGHOST-AI-0.1.0-arm64.apk` |
+| Android (APK) | **[Latest APK release](https://github.com/Nelo-ui/CYBERGHOST-AI/releases/tag/apk-v7)** — install: transfer to device and open, or `adb install -r CYBERGHOST-AI-0.1.0-arm64.apk` |
 | Windows (x86_64, static exe) | **[Windows releases](https://github.com/Nelo-ui/CYBERGHOST-AI/releases)** — pick the newest `win-v<N>` tag, download `cybergost-ai-windows-x86_64.zip`, extract, run `cybergost-ai.exe` |
 | Linux (tarball) | Build artifacts on each run under **Actions > linux-build**, or `bash scripts/build.sh` |
 
@@ -93,7 +93,7 @@ Or the classic path: `make` / `make test`.
 CI also builds and publishes:
 - a Linux tarball (`CYBERGHOST-AI-linux`) as a workflow artifact;
 - a signed, installable **Android APK** as a GitHub pre-release on every
-  build (see the [APK release](https://github.com/Nelo-ui/CYBERGHOST-AI/releases/tag/apk-v4));
+  build (see the [APK release](https://github.com/Nelo-ui/CYBERGHOST-AI/releases/tag/apk-v7));
 - a **Windows x86_64 exe** as a `win-v<N>` pre-release on every build
   (see the [Releases page](https://github.com/Nelo-ui/CYBERGHOST-AI/releases)).
 
@@ -112,7 +112,7 @@ dir) and renders the status dashboard with imgui_lite. Includes `arm64-v8a`
 (real devices) and `x86_64` (emulator).
 
 APK install link (latest CI build):
-[apk-v4 — CYBERGHOST-AI-0.1.0-arm64.apk](https://github.com/Nelo-ui/CYBERGHOST-AI/releases/tag/apk-v4).
+[apk-v7 — CYBERGHOST-AI-0.1.0-arm64.apk](https://github.com/Nelo-ui/CYBERGHOST-AI/releases/tag/apk-v7).
 Sideload: transferir para o dispositivo e abrir, ou `adb install -r`.
 
 **NOTA CRITICA (pt-PT):** `targetSdkVersion 28` e intencional — permite
