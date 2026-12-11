@@ -61,6 +61,13 @@ bool TransformerModel::load_gguf(const char* path, Str* err) {
     cfg_.d_ff = (usize)kv_u64("llama.feed_forward_length", cfg_.d_model * 8 / 3);
     cfg_.share_input_output_emb = f.tensor_info("output.weight") == nullptr;
 
+    if (cfg_.n_layers == 0 || cfg_.n_heads == 0 || cfg_.n_kv_heads == 0 ||
+        cfg_.d_model == 0 || cfg_.d_ff == 0 || cfg_.vocab_size == 0 ||
+        cfg_.head_dim == 0 || cfg_.d_model % cfg_.n_heads != 0) {
+        if (err) *err = "GGUF: invalid architecture metadata";
+        return false;
+    }
+
     // Embeddings and final norm.
     tok_emb_ = f.load_tensor("token_embd", err);
     if (!tok_emb_.data() || tok_emb_.cols() != cfg_.d_model ||
