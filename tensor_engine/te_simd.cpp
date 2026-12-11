@@ -27,6 +27,17 @@ namespace te {
 static CpuFeatures g_feats;
 static bool g_feats_ready = false;
 
+// mingw-gcc declares _xgetbv as always_inline requiring the xsave target;
+// MSVC accepts a plain call. The wrapper keeps both toolchains happy.
+#if CG_PLATFORM_WINDOWS && CG_ARCH_X86_64
+#  if defined(__GNUC__)
+__attribute__((target("xsave")))
+#  endif
+static unsigned long long read_xcr0(unsigned int idx) {
+    return _xgetbv(idx);
+}
+#endif
+
 static void detect_features() {
     CpuFeatures& f = g_feats;
 #if CG_ARCH_X86_64
@@ -37,7 +48,7 @@ static void detect_features() {
     f.fma = (regs[2] & (1u << 12)) != 0;
     bool avx = (regs[2] & (1u << 28)) != 0;
     if (osxsave && avx) {
-        unsigned long long xcr0 = _xgetbv(0);
+        unsigned long long xcr0 = read_xcr0(0);
         bool ymm = (xcr0 & 0x6ull) == 0x6ull;
         if (ymm) {
             __cpuid((int*)regs, 7);

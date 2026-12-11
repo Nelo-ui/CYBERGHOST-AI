@@ -22,6 +22,9 @@
 #include <cstdlib>
 #include <sys/stat.h>
 #include <sys/types.h>
+#if defined(_WIN32)
+#include <direct.h>
+#endif
 #if !defined(_WIN32)
 #include "../platform_linux/cg_linux_service.hpp"
 #else
