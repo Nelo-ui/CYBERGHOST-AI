@@ -17,9 +17,11 @@
 #include <android_native_app_glue.h>
 #include <android/native_window.h>
 #include <android/log.h>
+#include <android/input.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <cstdio>
+#include <dlfcn.h>
 
 #include "../security_cybergost/cybergost_gatekeeper.hpp"
 #include "../security_cybergost/cg_watchdog.hpp"
@@ -40,6 +42,12 @@ static const u32 kColorDim    = 0xff8a8aa8u;
 static const u32 kColorAccent = 0xff00d0a0u;
 static const u32 kColorWarn   = 0xffe0b030u;
 static const u32 kColorError  = 0xffe05050u;
+
+// View orientation: the compositor may hand the buffer a transform on some
+// devices, mirroring/rotating the CPU-rendered content. Tapping the screen
+// cycles the correction applied at copy time, so the user can fix the view
+// directly on the device (no PC required).
+static volatile int g_view_mode = 0;   // 0 normal, 1 H-mirror, 2 V-flip, 3 180
 
 struct HostState {
     bool   booted = false;
@@ -116,6 +124,8 @@ static void draw_dashboard(DrawList& dl, f32 w, f32 h, const HostState& hs) {
              (int)hs.diag_gk, (int)hs.diag_wd);
     dl.text(6, y, line, kColorDim); y += 14;
 
+    dl.text(6, y, "TAP SCREEN: ROTATE/MIRROR VIEW", kColorAccent); y += 14;
+
     snprintf(line, sizeof line, "STATE DIR   : %s", hs.data_dir);
     dl.text(6, y, line, kColorDim); y += 14;
 
@@ -142,6 +152,14 @@ static void render(struct android_app* app, const HostState& hs, bool booted) {
         const i32 rc = ANativeWindow_setBuffersGeometry(win, 0, 0,
                                                         WINDOW_FORMAT_RGBA_8888);
         CG_LOG_INFO("HOST", "render: setBuffersGeometry(RGBA_8888) = %d", rc);
+        // Identity buffer transform: a stale compositor transform (from device
+        // rotation at surface creation) mirrors/rotates CPU-rendered content.
+        using set_transform_fn = int32_t (*)(ANativeWindow*, int32_t);
+        if (auto f = (set_transform_fn)dlsym(RTLD_DEFAULT,
+                                             "ANativeWindow_setBuffersTransform")) {
+            const i32 trc = f(win, 0);   // NATIVE_WINDOW_TRANSFORM_IDENTITY
+            CG_LOG_INFO("HOST", "render: setBuffersTransform(IDENTITY) = %d", trc);
+        }
         configured = win;
     }
 
@@ -177,15 +195,18 @@ static void render(struct android_app* app, const HostState& hs, bool booted) {
     }
     rasterize(dl, vfb.data(), vw, vh, vw);
 
+    const int mode = g_view_mode;
     const bool rgba = buf.format == WINDOW_FORMAT_RGBA_8888;
     if (rgba) {
         u32* dst = (u32*)buf.bits;
         const i64 stride = buf.stride;
         for (i64 y = 0; y < (i64)buf.height; ++y) {
-            const u32* src = vfb.data() + (usize)(y / 2) * vw;
             u32* row = dst + y * stride;
             for (i64 x = 0; x < (i64)buf.width; ++x) {
-                const u32 px = src[x / 2];
+                usize sx = (usize)x / 2, sy = (usize)y / 2;
+                if (mode & 1) sx = vw - 1 - sx;
+                if (mode & 2) sy = vh - 1 - sy;
+                const u32 px = vfb[sy * vw + sx];
                 // Rasterizer emits 0x00RRGGBB; the window wants 0xAABBGGRR.
                 row[x] = 0xff000000u
                        | ((px & 0x0000ffu) << 16)
@@ -198,10 +219,12 @@ static void render(struct android_app* app, const HostState& hs, bool booted) {
         u16* dst = (u16*)buf.bits;
         const i64 stride = buf.stride;
         for (i64 y = 0; y < (i64)buf.height; ++y) {
-            const u32* src = vfb.data() + (usize)(y / 2) * vw;
             u16* row = dst + y * stride;
             for (i64 x = 0; x < (i64)buf.width; ++x) {
-                const u32 px = src[x / 2];
+                usize sx = (usize)x / 2, sy = (usize)y / 2;
+                if (mode & 1) sx = vw - 1 - sx;
+                if (mode & 2) sy = vh - 1 - sy;
+                const u32 px = vfb[sy * vw + sx];
                 const u32 r = (px >> 16) & 0xffu, g = (px >> 8) & 0xffu, b = px & 0xffu;
                 row[x] = (u16)(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
             }
@@ -213,6 +236,17 @@ static void render(struct android_app* app, const HostState& hs, bool booted) {
 // ---------------------------------------------------------------------------
 // Glue callbacks + main loop.
 // ---------------------------------------------------------------------------
+static int32_t on_input(struct android_app* app, AInputEvent* event) {
+    (void)app;
+    if (AMotionEvent_getAction(event) == AMOTION_EVENT_ACTION_DOWN) {
+        const int m = g_view_mode;
+        g_view_mode = (m + 1) & 3;
+        CG_LOG_INFO("HOST", "view mode -> %d", (m + 1) & 3);
+        return 1;
+    }
+    return 0;
+}
+
 static void handle_cmd(struct android_app* app, int32_t cmd) {
     (void)app;
     switch (cmd) {
@@ -240,6 +274,7 @@ static void handle_cmd(struct android_app* app, int32_t cmd) {
 void android_main(struct android_app* app) {
     HostState hs;
     app->onAppCmd = handle_cmd;
+    app->onInputEvent = on_input;
 
     int events;
     struct android_poll_source* source;
