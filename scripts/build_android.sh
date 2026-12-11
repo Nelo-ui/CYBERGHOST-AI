@@ -74,8 +74,8 @@ echo "== [1/4] ndk-build"
     NDK_APPLICATION_MK="$ROOT/platform_android/jni/Application.mk" \
     NDK_OUT="$OUT_DIR/obj" NDK_LIBS_OUT="$OUT_DIR/libs")
 
-# --- 2. Package resources + manifest ----------------------------------------
-echo "== [2/4] aapt2 link"
+# --- 2. Package resources + manifest + Java bridge ---------------------------
+echo "== [2/4] aapt2 link + dex bridge"
 BASE="$OUT_DIR/base.apk"
 "$AAPT2" link -o "$BASE" \
     --manifest "$ROOT/platform_android/AndroidManifest.xml" \
@@ -85,6 +85,21 @@ BASE="$OUT_DIR/base.apk"
     --version-code "$VERSION_CODE" \
     --version-name "$VERSION" \
     --auto-add-overlay
+
+# Compile the Java bridge (TLS networking + text input) into classes.dex.
+JAVAC="$(command -v javac || true)"
+D8="$(ls "$BT_DIR"/d8 2>/dev/null || true)"
+if [ -n "$JAVAC" ] && [ -n "$D8" ]; then
+    mkdir -p "$OUT_DIR/classes" "$OUT_DIR/dex"
+    find "$ROOT/platform_android/java" -name "*.java" > "$OUT_DIR/sources.txt"
+    "$JAVAC" --release 8 -classpath "$JAR" -d "$OUT_DIR/classes" \
+        @"$OUT_DIR/sources.txt"
+    "$D8" --release --lib "$JAR" --output "$OUT_DIR/dex" \
+        $(find "$OUT_DIR/classes" -name "*.class")
+    zip -q -j "$BASE" "$OUT_DIR/dex/classes.dex"
+else
+    echo "WARN: javac/d8 not found; building without the Java bridge (no TLS/input)"
+fi
 
 # --- 3. Add native libraries -------------------------------------------------
 echo "== [3/4] package native libs"
