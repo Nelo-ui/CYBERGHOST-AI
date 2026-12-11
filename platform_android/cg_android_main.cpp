@@ -118,25 +118,50 @@ static void draw_dashboard(DrawList& dl, f32 w, f32 h, const HostState& hs) {
     }
 }
 
-static void render(struct android_app* app, const HostState& hs) {
+static void render(struct android_app* app, const HostState& hs, bool booted) {
     ANativeWindow* win = (ANativeWindow*)app->window;
     if (!win) return;
 
+    // Force RGBA_8888: some devices default to RGB_565 (or another layout)
+    // and the fast u32 path would then never trigger (permanent black screen).
+    static ANativeWindow* configured = nullptr;
+    if (configured != win) {
+        const i32 rc = ANativeWindow_setBuffersGeometry(win, 0, 0,
+                                                        WINDOW_FORMAT_RGBA_8888);
+        CG_LOG_INFO("HOST", "render: setBuffersGeometry(RGBA_8888) = %d", rc);
+        configured = win;
+    }
+
     ANativeWindow_Buffer buf;
-    if (ANativeWindow_lock(win, &buf, nullptr) != 0) return;
+    if (ANativeWindow_lock(win, &buf, nullptr) != 0) {
+        CG_LOG_ERROR("HOST", "render: ANativeWindow_lock failed");
+        return;
+    }
+    static bool logged_format = false;
+    if (!logged_format) {
+        CG_LOG_INFO("HOST", "render: buffer %dx%d stride=%d format=%d",
+                    buf.width, buf.height, buf.stride, (int)buf.format);
+        logged_format = true;
+    }
+
+    // Virtual framebuffer at half resolution, then pixel-doubled.
+    const usize vw = (usize)buf.width / 2 ? (usize)buf.width / 2 : 1;
+    const usize vh = (usize)buf.height / 2 ? (usize)buf.height / 2 : 1;
+    Vec<u32> vfb;
+    vfb.resize(vw * vh);
+
+    DrawList dl;
+    if (booted) {
+        draw_dashboard(dl, (f32)vw, (f32)vh, hs);
+    } else {
+        dl.rect(0, 0, (f32)vw, (f32)vh, kColorBg);
+        dl.text((f32)(vw / 2 - 52), (f32)(vh / 2 - 8), "CYBERGHOST AI", kColorAccent);
+        dl.text((f32)(vw / 2 - 44), (f32)(vh / 2 + 8), "BOOTING ENGINE...", kColorDim);
+    }
+    rasterize(dl, vfb.data(), vw, vh, vw);
 
     const bool rgba = buf.format == WINDOW_FORMAT_RGBA_8888;
     if (rgba) {
-        // Virtual framebuffer at half resolution, then pixel-doubled.
-        const usize vw = (usize)buf.width / 2;
-        const usize vh = (usize)buf.height / 2;
-        Vec<u32> vfb;
-        vfb.resize(vw * vh);
-
-        DrawList dl;
-        draw_dashboard(dl, (f32)vw, (f32)vh, hs);
-        rasterize(dl, vfb.data(), vw, vh, vw);
-
         u32* dst = (u32*)buf.bits;
         const i64 stride = buf.stride;
         for (i64 y = 0; y < (i64)buf.height; ++y) {
@@ -151,6 +176,19 @@ static void render(struct android_app* app, const HostState& hs) {
                        | ((px & 0xff0000u) >> 16);
             }
         }
+    } else {
+        // RGB_565 fallback (draws correctly on legacy 16-bit windows).
+        u16* dst = (u16*)buf.bits;
+        const i64 stride = buf.stride;
+        for (i64 y = 0; y < (i64)buf.height; ++y) {
+            const u32* src = vfb.data() + (usize)(y / 2) * vw;
+            u16* row = dst + y * stride;
+            for (i64 x = 0; x < (i64)buf.width; ++x) {
+                const u32 px = src[x / 2];
+                const u32 r = (px >> 16) & 0xffu, g = (px >> 8) & 0xffu, b = px & 0xffu;
+                row[x] = (u16)(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
+            }
+        }
     }
     ANativeWindow_unlockAndPost(win);
 }
@@ -161,6 +199,12 @@ static void render(struct android_app* app, const HostState& hs) {
 static void handle_cmd(struct android_app* app, int32_t cmd) {
     (void)app;
     switch (cmd) {
+        case APP_CMD_INIT_WINDOW:
+            CG_LOG_INFO("HOST", "APP_CMD_INIT_WINDOW");
+            break;
+        case APP_CMD_TERM_WINDOW:
+            CG_LOG_INFO("HOST", "APP_CMD_TERM_WINDOW");
+            break;
         case APP_CMD_START:
             CG_LOG_INFO("HOST", "APP_CMD_START");
             break;
@@ -183,17 +227,20 @@ void android_main(struct android_app* app) {
     int events;
     struct android_poll_source* source;
     while (app->destroyRequested == 0) {
-        while (ALooper_pollAll(hs.booted ? 500 : 0, nullptr, &events,
+        while (ALooper_pollAll(hs.booted ? 500 : 100, nullptr, &events,
                                (void**)&source) >= 0) {
             if (source != nullptr) source->process(app, source);
         }
+        if (app->window == nullptr) continue;
         if (!hs.booted) {
-            if (app->window != nullptr) host_boot(app, &hs);
-            continue;
+            render(app, hs, false);   // visible splash while the engine boots
+            host_boot(app, &hs);
+            CG_LOG_INFO("HOST", "engine boot complete (safe_mode=%d)",
+                        (int)hs.safe_mode);
         }
         watchdog::heartbeat(0);
         hs.crashes = watchdog::total_crashes();
-        render(app, hs);
+        render(app, hs, true);
     }
     host_teardown();
 }

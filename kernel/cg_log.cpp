@@ -14,6 +14,9 @@
 #else
 #include <windows.h>
 #endif
+#if defined(__ANDROID__)
+#include <android/log.h>
+#endif
 
 namespace cg {
 
@@ -103,6 +106,13 @@ static void log_line(LogLevel lvl, const char* tag, char* buf, usize n) {
             tmv.tm_hour, tmv.tm_min, tmv.tm_sec, frac,
             lvl_name(lvl), tag, (int)n, buf);
     fflush(stderr);
+#if defined(__ANDROID__)
+    // Native stderr is invisible on Android; mirror to logcat (tag: CG).
+    __android_log_print(
+        lvl == LogLevel::Error || lvl == LogLevel::Fatal ? ANDROID_LOG_ERROR
+        : lvl == LogLevel::Warn ? ANDROID_LOG_WARN : ANDROID_LOG_INFO,
+        "CG", "[%s] %.*s", tag, (int)n, buf);
+#endif
     if (g_journal) {
         fprintf(g_journal, "%04d-%02d-%02d %02d:%02d:%02d.%03d [%s][%s] %.*s\n",
                 tmv.tm_year + 1900, tmv.tm_mon + 1, tmv.tm_mday,
