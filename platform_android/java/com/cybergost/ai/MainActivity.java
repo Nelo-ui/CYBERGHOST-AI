@@ -42,7 +42,9 @@ import java.util.ArrayList;
 public class MainActivity extends Activity {
 
     private static final String MODEL_SMALL_URL =
-            "https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct-GGUF/resolve/main/smollm2-135m-instruct-q8_0.gguf";
+            "https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/resolve/main/SmolLM2-135M-Instruct-Q8_0.gguf";
+    private static final String MODEL_SMALL_URL_FALLBACK =
+            "https://huggingface.co/Triangle104/SmolLM2-135M-Instruct-Q8_0-GGUF/resolve/main/smollm2-135m-instruct-q8_0.gguf";
     private static final String MODEL_LARGE_URL =
             "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q8_0.gguf";
 
@@ -331,7 +333,7 @@ public class MainActivity extends Activity {
         final ArrayList<String> actions = new ArrayList<>();
         items.add("⬇  Download SmolLM2-135M-Instruct (145 MB · fast)");
         actions.add("dl_small");
-        items.add("⬇  Download Qwen2.5-0.5B-Instruct (496 MB · smarter)");
+        items.add("⬇  Download Qwen2.5-0.5B-Instruct (630 MB · smarter)");
         actions.add("dl_large");
         if (found != null) {
             for (String p : found) {
@@ -345,9 +347,11 @@ public class MainActivity extends Activity {
                 .setTitle("AI model")
                 .setItems(items.toArray(new String[0]), (d, which) -> {
                     String a = actions.get(which);
-                    if ("dl_small".equals(a)) downloadModel(MODEL_SMALL_URL,
+                    if ("dl_small".equals(a)) downloadModel(
+                            new String[]{MODEL_SMALL_URL, MODEL_SMALL_URL_FALLBACK},
                             "smollm2-135m-instruct-q8_0.gguf");
-                    else if ("dl_large".equals(a)) downloadModel(MODEL_LARGE_URL,
+                    else if ("dl_large".equals(a)) downloadModel(
+                            new String[]{MODEL_LARGE_URL},
                             "qwen2.5-0.5b-instruct-q8_0.gguf");
                     else Engine.loadModel(a);
                 })
@@ -355,7 +359,7 @@ public class MainActivity extends Activity {
                 .show();
     }
 
-    private void downloadModel(String url, String name) {
+    private void downloadModel(String[] urls, String name) {
         File dest = new File(modelsDir, name);
         if (dest.exists() && dest.length() > 1024 * 1024) {
             Engine.loadModel(dest.getAbsolutePath());
@@ -385,20 +389,26 @@ public class MainActivity extends Activity {
 
         new Thread(() -> {
             File tmp = new File(modelsDir, name + ".part");
-            long total = -1, done = 0;
+            long done = 0;
             boolean ok = false;
             String err = null;
-            try {
-                HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
-                c.setInstanceFollowRedirects(true);
-                c.setConnectTimeout(30000);
-                c.setReadTimeout(60000);
-                c.setRequestProperty("User-Agent", "CYBERGOST-AI/0.1.0");
-                c.connect();
-                int code = c.getResponseCode();
-                if (code < 200 || code >= 300) {
-                    err = "HTTP " + code;
-                } else {
+            for (int u = 0; u < urls.length && !ok; ++u) {
+                done = 0;
+                long total = -1;
+                try {
+                    HttpURLConnection c = (HttpURLConnection) new URL(urls[u]).openConnection();
+                    c.setInstanceFollowRedirects(true);
+                    c.setConnectTimeout(30000);
+                    c.setReadTimeout(60000);
+                    c.setRequestProperty("User-Agent", "CYBERGOST-AI/0.1.0");
+                    c.connect();
+                    int code = c.getResponseCode();
+                    if (code < 200 || code >= 300) {
+                        err = "HTTP " + code;
+                        c.disconnect();
+                        continue;
+                    }
+                    total = c.getContentLength();
                     InputStream in = c.getInputStream();
                     FileOutputStream out = new FileOutputStream(tmp);
                     byte[] buf = new byte[1 << 16];
@@ -419,12 +429,12 @@ public class MainActivity extends Activity {
                     out.getFD().sync();
                     out.close();
                     in.close();
+                    c.disconnect();
                     ok = done > 1024 * 1024;
                     if (!ok) err = "download too small, retry";
+                } catch (Exception e) {
+                    err = e.toString();
                 }
-                c.disconnect();
-            } catch (Exception e) {
-                err = e.toString();
             }
             final boolean fok = ok;
             final String ferr = err;
