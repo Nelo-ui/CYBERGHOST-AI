@@ -109,7 +109,7 @@ Java_com_cybergost_ai_CgBridge_nativeOnProgress(JNIEnv*, jclass, jint, jlong don
 static JNIEnv* jni_env() {
     if (!g_vm) return nullptr;
     JNIEnv* env = nullptr;
-    if (g_vm->GetEnv((void**)&env, JNI_VERSION_1) == JNI_OK && env) return env;
+    if (g_vm->GetEnv((void**)&env, JNI_VERSION_1_6) == JNI_OK && env) return env;
     if (g_vm->AttachCurrentThread(&env, nullptr) == JNI_OK && env) return env;
     return nullptr;
 }
