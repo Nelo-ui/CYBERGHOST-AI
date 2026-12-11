@@ -23,7 +23,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq g++-mingw-w64-x86-64 zip
 
-      - name: Build Windows binary (hybrid: same sources as Linux)
+      - name: "Build Windows binary (hybrid, same sources as Linux)"
         run: bash scripts/build_windows.sh
 
       - name: Package plug-and-play zip
