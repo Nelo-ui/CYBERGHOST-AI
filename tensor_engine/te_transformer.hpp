@@ -1,0 +1,81 @@
+// ============================================================================
+//  CYBERGHOST AI -- tensor_engine/te_transformer.hpp
+//  Minimal LLaMA-style decoder: RMSNorm, RoPE, SwiGLU MLP, grouped-query
+//  causal attention. Weights live in a TensorStore filled from a GGUF file.
+// ============================================================================
+#pragma once
+#include "te_tensor.hpp"
+#include "te_attention.hpp"
+#include "te_gguf.hpp"
+
+namespace cg {
+namespace te {
+
+struct ModelConfig {
+    usize n_layers = 8;
+    usize n_heads = 8;
+    usize n_kv_heads = 8;
+    usize head_dim = 64;
+    usize d_model = 512;      // n_heads * head_dim
+    usize d_ff = 1376;        // hidden dim of the SwiGLU MLP
+    usize vocab_size = 2048;
+    usize max_seq = 512;
+    f32 rms_eps = 1e-5f;
+    f32 rope_theta = 10000.0f;
+    bool share_input_output_emb = true;
+};
+
+// Runtime state for one loaded model.
+class TransformerModel {
+public:
+    ~TransformerModel() { unload(); }
+    bool load_gguf(const char* path, Str* err);
+    void unload();
+
+    // Runs one decode step. `token` is the next input id; caches are advanced.
+    // Returns the logits row (vocab_size); the caller picks argmax/sampling.
+    const f32* forward(u32 token);
+
+    const ModelConfig& config() const { return cfg_; }
+    usize generated() const { return pos_; }
+
+private:
+    ModelConfig cfg_;
+    KvCache cache_;
+    Vec<Tensor> w_;             // per-layer weights, looked up by name
+    Tensor tok_emb_;
+    Tensor out_norm_;
+    Tensor out_proj_;           // output head (optional when shared)
+    Vec<Tensor> layer_norm1_;   // attention norm
+    Vec<Tensor> layer_norm2_;   // post-attention norm
+    Vec<Tensor> layer_wq_;
+    Vec<Tensor> layer_wk_;
+    Vec<Tensor> layer_wv_;
+    Vec<Tensor> layer_wo_;
+    Vec<Tensor> layer_w1_;      // gate
+    Vec<Tensor> layer_w2_;      // down
+    Vec<Tensor> layer_w3_;      // up
+
+    // scratch buffers sized once at load
+    f32* x_ = nullptr;
+    f32* xn_ = nullptr;
+    f32* xq_ = nullptr;   // rotated q (d_model)
+    f32* xk_ = nullptr;   // rotated k (n_kv_heads*head_dim)
+    f32* xv_ = nullptr;
+    f32* attn_ = nullptr;
+    f32* attn_out_ = nullptr;
+    f32* scores_ = nullptr;
+    f32* ff_ = nullptr;
+    f32* ff2_ = nullptr;
+    f32* logits_ = nullptr;
+    f32* inv_freq_ = nullptr;
+    usize pos_ = 0;
+    bool loaded_ = false;
+
+    void rope(f32* v, usize n_rot, usize position);
+    bool load_layer(Tensor& t, const char* name, usize rows,
+                    usize cols, GgufFile& f, Str* err);
+};
+
+} // namespace te
+} // namespace cg

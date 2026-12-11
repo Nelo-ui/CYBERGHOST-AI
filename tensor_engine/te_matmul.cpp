@@ -1,0 +1,45 @@
+// ============================================================================
+//  CYBERGHOST AI -- tensor_engine/te_matmul.cpp
+//  Blocked implementations. The inner kernel is simd_dot over contiguous K.
+//  Small-M inference workloads (token-by-token decode) take the GEMV path.
+// ============================================================================
+#include "te_matmul.hpp"
+#include "te_simd.hpp"
+#include <cstring>
+
+namespace cg {
+namespace te {
+
+void matvec(const f32* w, usize N, usize K, const f32* x, f32* y) {
+    for (usize r = 0; r < N; ++r) {
+        y[r] = simd_dot(w + r * K, x, K);
+    }
+}
+
+void matmul(const f32* x, usize M, usize K,
+            const f32* w, usize N,
+            f32* out) {
+    if (M == 1) {
+        matvec(w, N, K, x, out);
+        return;
+    }
+    // Row-by-row GEMV: for the small M of inference this is cache-optimal
+    // because each weight row is streamed once per token block.
+    for (usize m = 0; m < M; ++m) {
+        matvec(w, N, K, x + m * K, out + m * N);
+    }
+}
+
+void gemm_accum(f32 alpha, const f32* A, usize M, usize K,
+                const f32* B, usize N, f32* C) {
+    for (usize m = 0; m < M; ++m) {
+        const f32* arow = A + m * K;
+        f32* crow = C + m * N;
+        for (usize n = 0; n < N; ++n) {
+            crow[n] += alpha * simd_dot(arow, B + n * K, K);
+        }
+    }
+}
+
+} // namespace te
+} // namespace cg
