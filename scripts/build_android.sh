@@ -10,7 +10,8 @@
 #                        build-tools;34.0.0        (aapt2, zipalign, apksigner)
 #
 #  Usage:  bash scripts/build_android.sh [output_dir]
-#  Output: <output_dir>/CYBERGHOST-AI-<version>-<abi>.apk  (signed, installable)
+#  Output: <output_dir>/CYBERGHOST-AI-<version>-universal.apk (signed,
+#          installable; contains armeabi-v7a + arm64-v8a + x86_64)
 #
 #  NOTA (pt-PT): o keystore de assinatura e gerado on-the-fly (chave de
 #  desenvolvimento). Para producao, assinar com a chave do Owner.
@@ -60,7 +61,7 @@ echo "   SDK: $SDK (build-tools: $(basename "$BT_DIR"))"
 
 mkdir -p "$OUT_DIR"
 
-# --- 1. Native libraries (arm64-v8a + x86_64 emulator) ----------------------
+# --- 1. Native libraries (armeabi-v7a + arm64-v8a + x86_64) -----------------
 echo "== [1/4] ndk-build"
 (cd "$ROOT/platform_android" && "$NDK/ndk-build" -j"$(nproc)" \
     NDK_PROJECT_PATH="$ROOT/platform_android" \
@@ -79,7 +80,7 @@ BASE="$OUT_DIR/base.apk"
 "$AAPT2" link -o "$BASE" \
     --manifest "$ROOT/platform_android/AndroidManifest.xml" \
     -I "$JAR" \
-    --min-sdk-version 24 \
+    --min-sdk-version 21 \
     --target-sdk-version 28 \
     --version-code "$VERSION_CODE" \
     --version-name "$VERSION" \
@@ -99,24 +100,16 @@ if [ ! -f "$KS" ]; then
         -dname "CN=CYBERGHOST AI, OU=Engine, O=CYBERGHOST, C=PT" >/dev/null 2>&1
 fi
 
-APK_ARM="$OUT_DIR/CYBERGHOST-AI-$VERSION-arm64.apk"
+APK_UNI="$OUT_DIR/CYBERGHOST-AI-$VERSION-universal.apk"
 "$ZIPALIGN" -f 4 "$BASE" "$OUT_DIR/aligned.apk"
 "$APKSIGNER" sign --ks "$KS" --ks-pass pass:cybergost --key-pass pass:cybergost \
-    --out "$APK_ARM" "$OUT_DIR/aligned.apk"
-# x86_64 build for emulators.
-if [ -f "$OUT_DIR/libs/x86_64/libcybergost.so" ]; then
-    cp "$BASE" "$OUT_DIR/base_x86.apk"
-    (cd "$OUT_DIR" && mv libs lib && zip -q -d "$OUT_DIR/base_x86.apk" "lib/arm64-v8a/*" && mv lib libs) || true
-    "$ZIPALIGN" -f 4 "$OUT_DIR/base_x86.apk" "$OUT_DIR/aligned_x86.apk"
-    "$APKSIGNER" sign --ks "$KS" --ks-pass pass:cybergost --key-pass pass:cybergost \
-        --out "$OUT_DIR/CYBERGHOST-AI-$VERSION-x86_64.apk" "$OUT_DIR/aligned_x86.apk"
-fi
+    --out "$APK_UNI" "$OUT_DIR/aligned.apk"
 
-rm -f "$BASE" "$OUT_DIR/base_x86.apk" "$OUT_DIR/aligned.apk" "$OUT_DIR/aligned_x86.apk"
+rm -f "$BASE" "$OUT_DIR/aligned.apk"
 rm -rf "$OUT_DIR/obj"
 
 echo "== DONE"
 ls -la "$OUT_DIR"/*.apk
 echo ""
-echo "Install (sideload): adb install -r $APK_ARM"
+echo "Install (sideload): adb install -r $APK_UNI"
 echo "NOTA (pt-PT): APK assinado com keystore de desenvolvimento local."

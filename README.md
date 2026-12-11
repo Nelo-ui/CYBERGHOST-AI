@@ -12,7 +12,7 @@ Every push to CI publishes ready-to-run binaries:
 
 | Platform | Download |
 |---|---|
-| Android (APK) | **[Latest APK release](https://github.com/Nelo-ui/CYBERGHOST-AI/releases/tag/apk-v7)** — install: transfer to device and open, or `adb install -r CYBERGHOST-AI-0.1.0-arm64.apk` |
+| Android (APK) | **[Latest APK release](https://github.com/Nelo-ui/CYBERGHOST-AI/releases/tag/apk-v7)** — install: transfer to device and open, or `adb install -r CYBERGHOST-AI-0.1.0-universal.apk` (universal: arm64, arm32-v7a, x86_64) |
 | Windows (x86_64, static exe) | **[Windows releases](https://github.com/Nelo-ui/CYBERGHOST-AI/releases)** — pick the newest `win-v<N>` tag, download `cybergost-ai-windows-x86_64.zip`, extract, run `cybergost-ai.exe` |
 | Linux (tarball) | Build artifacts on each run under **Actions > linux-build**, or `bash scripts/build.sh` |
 
@@ -103,16 +103,18 @@ CI also builds and publishes:
 # With ANDROID_SDK_HOME (platforms;android-28, build-tools) and
 # ANDROID_NDK_HOME (r25+) installed:
 bash scripts/build_android.sh
-adb install -r build-apk/CYBERGHOST-AI-0.1.0-arm64.apk
+adb install -r build-apk/CYBERGHOST-AI-0.1.0-universal.apk
 ```
 
 No Gradle, no Java code, no dependencies: a NativeActivity (`hasCode=false`)
 that boots the engine (Gatekeeper self-test, Watchdog journal in the app data
 dir) and renders the status dashboard with imgui_lite. Includes `arm64-v8a`
-(real devices) and `x86_64` (emulator).
+(phones), `armeabi-v7a` (32-bit phones) and `x86_64` (emulator); minSdk 21
+(Android 5.0+).
 
 APK install link (latest CI build):
-[apk-v7 — CYBERGHOST-AI-0.1.0-arm64.apk](https://github.com/Nelo-ui/CYBERGHOST-AI/releases/tag/apk-v7).
+newest `apk-v<N>` pre-release (universal: arm64-v8a + armeabi-v7a + x86_64,
+Android 5.0+), e.g. [apk-v7](https://github.com/Nelo-ui/CYBERGHOST-AI/releases/tag/apk-v7).
 Sideload: transferir para o dispositivo e abrir, ou `adb install -r`.
 
 **NOTA CRITICA (pt-PT):** `targetSdkVersion 28` e intencional — permite
