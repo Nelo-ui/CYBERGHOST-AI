@@ -46,19 +46,35 @@ bool TransformerModel::load_gguf(const char* path, Str* err) {
         const GgufKv* v = f.kv(k);
         return v ? (u64)v->i : def;
     };
-    cfg_.n_layers   = (usize)kv_u64("llama.block_count", 8);
-    cfg_.n_heads    = (usize)kv_u64("llama.attention.head_count", 8);
-    cfg_.n_kv_heads = (usize)kv_u64("llama.attention.head_count_kv", cfg_.n_heads);
-    const u64 emb_len = kv_u64("llama.embedding_length", 512);
+    // Architecture prefix: llama (default) or whatever the writer declared
+    // (qwen2, qwen3, ... all reuse the same tensor naming scheme).
+    char arch[32] = "llama";
+    if (const GgufKv* a = f.kv("general.architecture")) {
+        if (a->vt == GgufKv::VT::Str && !a->s.empty() && a->s.size() < sizeof(arch) - 1) {
+            memcpy(arch, a->s.c_str(), a->s.size());
+            arch[a->s.size()] = 0;
+        }
+    }
+    char key[96];
+    auto akv = [&](const char* suffix, u64 def) {
+        snprintf(key, sizeof key, "%s.%s", arch, suffix);
+        return kv_u64(key, def);
+    };
+    cfg_.n_layers   = (usize)akv("block_count", 8);
+    cfg_.n_heads    = (usize)akv("attention.head_count", 8);
+    cfg_.n_kv_heads = (usize)akv("attention.head_count_kv", cfg_.n_heads);
+    const u64 emb_len = akv("embedding_length", 512);
     cfg_.d_model      = (usize)emb_len;
     cfg_.head_dim     = cfg_.d_model / cfg_.n_heads;
-    cfg_.vocab_size = (usize)kv_u64("llama.vocab_size", 2048);
-    cfg_.max_seq    = (usize)kv_u64("llama.context_length", 512);
-    if (const GgufKv* e = f.kv("llama.attention.layer_norm_rms_epsilon"))
+    cfg_.vocab_size = (usize)akv("vocab_size", 2048);
+    cfg_.max_seq    = (usize)akv("context_length", 512);
+    snprintf(key, sizeof key, "%s.attention.layer_norm_rms_epsilon", arch);
+    if (const GgufKv* e = f.kv(key))
         cfg_.rms_eps = (f32)e->f;
-    if (const GgufKv* th = f.kv("llama.rope.freq_base"))
+    snprintf(key, sizeof key, "%s.rope.freq_base", arch);
+    if (const GgufKv* th = f.kv(key))
         cfg_.rope_theta = (f32)th->f;
-    cfg_.d_ff = (usize)kv_u64("llama.feed_forward_length", cfg_.d_model * 8 / 3);
+    cfg_.d_ff = (usize)akv("feed_forward_length", cfg_.d_model * 8 / 3);
     cfg_.share_input_output_emb = f.tensor_info("output.weight") == nullptr;
 
     if (cfg_.n_layers == 0 || cfg_.n_heads == 0 || cfg_.n_kv_heads == 0 ||
@@ -90,6 +106,7 @@ bool TransformerModel::load_gguf(const char* path, Str* err) {
     layer_wq_.resize(L); layer_wk_.resize(L); layer_wv_.resize(L);
     layer_wo_.resize(L);
     layer_w1_.resize(L); layer_w2_.resize(L); layer_w3_.resize(L);
+    layer_bq_.resize(L); layer_bk_.resize(L); layer_bv_.resize(L);
 
     char name[64];
     for (usize l = 0; l < L; ++l) {
@@ -116,6 +133,28 @@ bool TransformerModel::load_gguf(const char* path, Str* err) {
         if (!load_layer(layer_w2_[l], name, cfg_.d_model, cfg_.d_ff, f, err)) return false;
         snprintf(name, sizeof name, "blk.%zu.ffn_up", l);
         if (!load_layer(layer_w3_[l], name, cfg_.d_ff, cfg_.d_model, f, err)) return false;
+
+        // Optional QKV biases (present in the Qwen2 family, absent in llama).
+        layer_bq_[l] = Tensor(); layer_bk_[l] = Tensor(); layer_bv_[l] = Tensor();
+        snprintf(name, sizeof name, "blk.%zu.attn_q.bias", l);
+        if (const GgufTensorInfo* bi = f.tensor_info(name)) {
+            (void)bi;
+            Str berr;
+            layer_bq_[l] = f.load_tensor(name, &berr);
+            if (!layer_bq_[l].data() || layer_bq_[l].rows() != 1 ||
+                layer_bq_[l].cols() != cfg_.d_model) {
+                if (err) *err = "GGUF: bad attn_q.bias";
+                return false;
+            }
+            snprintf(name, sizeof name, "blk.%zu.attn_k.bias", l);
+            layer_bk_[l] = f.load_tensor(name, &berr);
+            snprintf(name, sizeof name, "blk.%zu.attn_v.bias", l);
+            layer_bv_[l] = f.load_tensor(name, &berr);
+            if (!layer_bk_[l].data() || !layer_bv_[l].data()) {
+                if (err) *err = "GGUF: bad attn_k/v.bias";
+                return false;
+            }
+        }
     }
 
     // Scratch buffers.
@@ -154,6 +193,7 @@ void TransformerModel::unload() {
     layer_norm1_.clear(); layer_norm2_.clear();
     layer_wq_.clear(); layer_wk_.clear(); layer_wv_.clear(); layer_wo_.clear();
     layer_w1_.clear(); layer_w2_.clear(); layer_w3_.clear();
+    layer_bq_.clear(); layer_bk_.clear(); layer_bv_.clear();
     free(x_); free(xn_); free(xq_); free(xk_); free(xv_);
     free(attn_); free(attn_out_); free(scores_);
     free(ff_); free(ff2_); free(logits_); free(inv_freq_);
@@ -181,6 +221,11 @@ const f32* TransformerModel::forward(u32 token) {
         matvec(layer_wq_[l].data(), DM, DM, xn_, xq_);
         matvec(layer_wk_[l].data(), KV, DM, xn_, xk_);
         matvec(layer_wv_[l].data(), KV, DM, xn_, xv_);
+        if (layer_bq_[l].data()) {
+            simd_add(xq_, layer_bq_[l].data(), DM);
+            simd_add(xk_, layer_bk_[l].data(), KV);
+            simd_add(xv_, layer_bv_[l].data(), KV);
+        }
 
         // RoPE on the current q/k, then append to the cache.
         rope(xq_, DM, pos_);
@@ -215,6 +260,108 @@ const f32* TransformerModel::forward(u32 token) {
         matvec(out_proj_.data(), cfg_.vocab_size, DM, xn_, logits_);
     }
     return logits_;
+}
+
+} // namespace te
+} // namespace cg
+
+namespace cg {
+namespace te {
+
+// --- Sampler -----------------------------------------------------------------
+static u32 sm_rand(u64* st) {
+    u64 x = *st;
+    x ^= x << 13; x ^= x >> 7; x ^= x << 17;
+    *st = x;
+    return (u32)(x >> 32);
+}
+
+u32 Sampler::sample(const f32* logits, usize vocab,
+                    const u32* recent, usize n_recent) {
+    // Scratch: work in a fixed stack buffer for small vocabs, heap otherwise.
+    f32 tmp_stack[4096];
+    Vec<f32> tmp_heap;
+    f32* work = tmp_stack;
+    if (vocab > 4096) {
+        tmp_heap.resize(vocab);
+        work = tmp_heap.data();
+    }
+    for (usize i = 0; i < vocab; ++i) {
+        f32 v = logits[i];
+        if (repeat_penalty > 0.0f && n_recent) {
+            for (usize r = 0; r < n_recent; ++r) {
+                if (recent[r] < vocab && recent[r] == (u32)i) {
+                    v = v > 0.0f ? v / repeat_penalty : v * repeat_penalty;
+                    break;
+                }
+            }
+        }
+        work[i] = v / (temperature > 1e-6f ? temperature : 1e-6f);
+    }
+
+    // Top-k filter (partial selection sort; vocab is small enough on-device).
+    usize k = top_k && top_k < vocab ? top_k : vocab;
+    if (k < vocab) {
+        // Threshold = k-th largest value.
+        Vec<f32> sel;
+        sel.resize(k);
+        for (usize i = 0; i < k; ++i) sel[i] = work[i];
+        for (usize i = k; i < vocab; ++i) {
+            usize mi = 0;
+            for (usize j = 1; j < k; ++j) if (sel[j] < sel[mi]) mi = j;
+            if (work[i] > sel[mi]) sel[mi] = work[i];
+        }
+        f32 thr = sel[0];
+        for (usize j = 1; j < k; ++j) if (sel[j] < thr) thr = sel[j];
+        for (usize i = 0; i < vocab; ++i) if (work[i] < thr) work[i] = -3.0e38f;
+    }
+
+    // Softmax over the surviving set.
+    f32 mx = -3.0e38f;
+    for (usize i = 0; i < vocab; ++i) if (work[i] > mx) mx = work[i];
+    f32 sum = 0.0f;
+    for (usize i = 0; i < vocab; ++i) {
+        work[i] = work[i] <= -3.0e37f ? 0.0f : expf(work[i] - mx);
+        sum += work[i];
+    }
+    if (sum <= 0.0f) sum = 1.0f;
+
+    // Top-p (nucleus) restricted to the top-k survivors: sort the surviving
+    // probabilities descending, keep the smallest prefix whose cumulative
+    // mass reaches top_p, zero the rest.
+    if (top_p < 1.0f && k < vocab) {
+        Vec<f32> pv; Vec<u32> pi;
+        pv.resize(k); pi.resize(k);
+        usize m = 0;
+        for (usize i = 0; i < vocab; ++i) {
+            if (work[i] > 0.0f) { pv[m] = work[i] / sum; pi[m] = (u32)i; ++m; }
+        }
+        for (usize i = 1; i < m; ++i) {
+            f32 v = pv[i]; u32 ix = pi[i]; usize j = i;
+            while (j && pv[j - 1] < v) { pv[j] = pv[j - 1]; pi[j] = pi[j - 1]; --j; }
+            pv[j] = v; pi[j] = ix;
+        }
+        f32 cum = 0.0f;
+        usize keep = m;
+        for (usize i = 0; i < m; ++i) {
+            cum += pv[i];
+            if (cum >= top_p) { keep = i + 1; break; }
+        }
+        for (usize i = keep; i < m; ++i) work[pi[i]] = 0.0f;
+    }
+
+    // Categorical draw.
+    f32 r = (f32)(sm_rand(&rng_state) >> 8) / (f32)(1 << 24);
+    f32 acc = 0.0f;
+    u32 last_valid = 0;
+    for (usize i = 0; i < vocab; ++i) {
+        f32 p = work[i] / sum;
+        if (p <= 0.0f) continue;
+        acc += p;
+        last_valid = (u32)i;
+        if (r <= acc) return (u32)i;
+    }
+    return last_valid;
 }
 
 } // namespace te

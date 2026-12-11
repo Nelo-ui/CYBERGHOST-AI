@@ -25,6 +25,22 @@ struct ModelConfig {
     bool share_input_output_emb = true;
 };
 
+// Sampling decoder: temperature + top-k + top-p (nucleus) + repeat penalty.
+struct Sampler {
+    f32    temperature = 0.8f;
+    usize  top_k = 40;
+    f32    top_p = 0.95f;
+    f32    repeat_penalty = 1.1f;
+    usize  repeat_last_n = 64;
+    u64    rng_state = 0x9E3779B97F4A7C15ull;
+
+    void seed(u64 s) { rng_state = s ? s : 0x9E3779B97F4A7C15ull; }
+    // Picks the next token from `logits` (vocab entries). `recent` holds the
+    // last tokens of the context (penalized), `n_recent` may be 0.
+    u32 sample(const f32* logits, usize vocab,
+               const u32* recent, usize n_recent);
+};
+
 // Runtime state for one loaded model.
 class TransformerModel {
 public:
@@ -78,6 +94,9 @@ private:
     f32* ff2_ = nullptr;
     f32* logits_ = nullptr;
     f32* inv_freq_ = nullptr;
+    Vec<Tensor> layer_bq_;      // optional QKV biases (Qwen2 family)
+    Vec<Tensor> layer_bk_;
+    Vec<Tensor> layer_bv_;
     usize pos_ = 0;
     bool loaded_ = false;
 

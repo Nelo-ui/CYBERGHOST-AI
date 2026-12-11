@@ -204,6 +204,28 @@ int main() {
     tk.decode(gen, &out);
     CHECK(!out.empty(), "generation detokenizes to text");
 
+    // --- Sampler -------------------------------------------------------------
+    // top_k=1 + tiny temperature must be equivalent to argmax.
+    const f32* lg3 = model.forward(tk.bos());
+    u32 sbest = 0;
+    for (usize i = 1; i < model.config().vocab_size; ++i)
+        if (lg3[i] > lg3[sbest]) sbest = (u32)i;
+    te::Sampler sm;
+    sm.temperature = 0.001f; sm.top_k = 1; sm.top_p = 1.0f;
+    sm.seed(12345);
+    u32 s1 = sm.sample(lg3, model.config().vocab_size, nullptr, 0);
+    u32 s2 = sm.sample(lg3, model.config().vocab_size, nullptr, 0);
+    // Ties are legal draws, so require max-logit equivalence, not id equality.
+    CHECK(lg3[s1] >= lg3[sbest] - 1e-6f && lg3[s2] >= lg3[sbest] - 1e-6f,
+          "Sampler top_k=1 matches argmax (tie-safe)");
+    // Repeat penalty: penalize the argmax token and ensure the draw changes.
+    sm.temperature = 1.0f; sm.top_k = 4; sm.top_p = 1.0f; sm.repeat_penalty = 50.0f;
+    u32 recent[1] = { sbest };
+    bool changed = false;
+    for (int t = 0; t < 16 && !changed; ++t)
+        changed = sm.sample(lg3, model.config().vocab_size, recent, 1) != sbest;
+    CHECK(changed, "Sampler repeat penalty shifts distribution");
+
     // Context reset + second generation (KV cache reuse safety).
     model.reset();
     const f32* lg2 = model.forward(tk.bos());
