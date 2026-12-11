@@ -12,7 +12,7 @@ Every push to CI publishes ready-to-run binaries:
 
 | Platform | Download |
 |---|---|
-| Android (APK) | **[Direct install: CYBERGHOST-AI-0.1.0-universal.apk](https://github.com/Nelo-ui/CYBERGHOST-AI/releases/download/apk-v17/CYBERGHOST-AI-0.1.0-universal.apk)** — transfer to device and open, or `adb install -r` (universal: arm64-v8a, armeabi-v7a, x86_64; Android 5.0+) |
+| Android (APK) | **[Direct install: CYBERGHOST-AI-universal.apk](https://github.com/Nelo-ui/CYBERGHOST-AI/releases/download/apk-v19/CYBERGHOST-AI-0.1.0-universal.apk)** — transfer to device and open, or `adb install -r` (universal: arm64-v8a, armeabi-v7a, x86_64; Android 5.0+) |
 | Windows (x86_64, static exe) | **[Windows releases](https://github.com/Nelo-ui/CYBERGHOST-AI/releases)** — pick the newest `win-v<N>` tag, download `cybergost-ai-windows-x86_64.zip`, extract, run `cybergost-ai.exe` |
 | Linux (tarball) | Build artifacts on each run under **Actions > linux-build**, or `bash scripts/build.sh` |
 
@@ -95,7 +95,7 @@ Or the classic path: `make` / `make test`.
 CI also builds and publishes:
 - a Linux tarball (`CYBERGHOST-AI-linux`) as a workflow artifact;
 - a signed, installable **Android APK** as a GitHub pre-release on every
-  build (latest: [apk-v17](https://github.com/Nelo-ui/CYBERGHOST-AI/releases/tag/apk-v17));
+  build (latest: [apk-v19](https://github.com/Nelo-ui/CYBERGHOST-AI/releases/tag/apk-v19));
 - a **Windows x86_64 exe** as a `win-v<N>` pre-release on every build
   (see the [Releases page](https://github.com/Nelo-ui/CYBERGHOST-AI/releases)).
 
@@ -108,43 +108,37 @@ bash scripts/build_android.sh
 adb install -r build-apk/CYBERGHOST-AI-0.1.0-universal.apk
 ```
 
-No Gradle, no build-system dependencies: a `NativeActivity` booting the engine
-(Gatekeeper self-test, Watchdog journal in the app data dir) with imgui_lite
-drawing the UI into a raw RGBA framebuffer. A tiny Java bridge
-(`com.cybergost.ai.CgBridge`) adds TLS web access, streaming model download
-with progress, and a text-input dialog (the only practical keyboard input for
-a NativeActivity). Universal APK: `arm64-v8a` (phones), `armeabi-v7a`
-(32-bit phones), `x86_64` (emulator); minSdk 21 (Android 5.0+).
+No Gradle, no frameworks: a plain-Android `MainActivity` (native `android.*`
+Views, real keyboard input, dark theme) drives the native engine
+(`libcybergost.so`) through a small JNI facade (`Engine.java` ->
+`cg_jni_main.cpp`). Inference, tokenizers, Gatekeeper and the evolution loop
+are all C++; Java only renders and does TLS networking.
 
 APK install link (latest CI build):
 newest `apk-v<N>` pre-release (universal: arm64-v8a + armeabi-v7a + x86_64,
 Android 5.0+), e.g.
-[apk-v17](https://github.com/Nelo-ui/CYBERGHOST-AI/releases/tag/apk-v17),
-direct: [download the APK](https://github.com/Nelo-ui/CYBERGHOST-AI/releases/download/apk-v17/CYBERGHOST-AI-0.1.0-universal.apk).
+[apk-v19](https://github.com/Nelo-ui/CYBERGHOST-AI/releases/tag/apk-v19),
+direct: [download the APK](https://github.com/Nelo-ui/CYBERGHOST-AI/releases/download/apk-v19/CYBERGHOST-AI-0.1.0-universal.apk).
 Sideload: transferir para o dispositivo e abrir, ou `adb install -r`.
 
 ### Using the assistant on the phone
 
-1. **STATUS** — boot diagnostics, battery/RAM/storage/thermal telemetry.
-   If the screen appears mirrored/rotated, tap anywhere once: the view
-   cycles through rotation fixes.
-2. **CHAT** — the conversational AI. Tap `SAY`, type a message, send. The
-   assistant streams the reply token by token. `STOP` interrupts generation,
-   `CLEAR` resets the conversation.
-3. **MODEL** — the APK ships without model weights (they are ~400 MB).
-   Tap `DOWNLOAD MODEL`: the prefilled URL is
-   `Qwen2.5-0.5B-Instruct-Q8_0.gguf` (Hugging Face); download shows live
-   progress into `/sdcard/Download`. Or load any GGUF already on the device
-   (llama / Qwen architecture, F32/F16/Q8_0, SPM or byte-level BPE
-   tokenizer auto-detected). Loading runs off the UI thread; STATUS shows
-   the active model and tokens/s.
-4. **WEB** — `FETCH PAGE` downloads a URL (HTTPS via the Java bridge,
-   cleartext via the native HTTP client) and injects the page text into the
-   chat context, so the assistant can answer about live web content.
-5. **TRAIN / EVOLVE** — the on-device self-evolution loop: analyze, generate
-   a patch, compile to `.so`, sandbox-validate, Gatekeeper-verify, hot-swap.
-   Every mutation requires a valid Ed25519 signature from CYBERGHOST;
-   the Watchdog rolls back automatically on crash or degradation.
+1. **MODEL** — the APK ships without weights. Tap `MODEL` and pick:
+   * `Download SmolLM2-135M-Instruct` (145 MB, fast, recommended first run);
+   * `Download Qwen2.5-0.5B-Instruct` (496 MB, smarter);
+   * or load any GGUF already on the device (app dir + `/sdcard/Download`
+     are scanned; llama/Qwen arch, F32/F16/Q8_0, SPM or BPE auto-detected).
+   The download runs in-app with live progress and auto-loads on completion.
+2. **CHAT** — type a message, hit SEND (or the keyboard action button).
+   Replies stream in live with a tok/s indicator; `STOP` interrupts,
+   `CLEAR` resets.
+3. **WEB** — enter a URL; the page is fetched over HTTPS, stripped to text
+   and injected into the AI context. Then just ask about it in CHAT.
+4. **EVOLVE** — the Gatekeeper-gated on-device loop: train the native model,
+   propose a mutation, sign as CYBERGHOST, apply through the Gatekeeper
+   (Ed25519, replay-proof) with automatic rollback on degradation.
+5. Header line shows boot report, telemetry (battery/RAM/storage) and the
+   live engine phase; the engine boot status prints into the chat log.
 
 **NOTA CRITICA (pt-PT):** `targetSdkVersion 28` e intencional — permite
 `dlopen` de bibliotecas mutadas no diretorio de dados da app (instalacao por
