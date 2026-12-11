@@ -47,6 +47,11 @@ struct HostState {
     u32    abi_epoch = CG_ABI_EPOCH;
     u32    crashes = 0;
     char   data_dir[256] = {};
+    // On-screen diagnostics (no-PC debugging): shown on the dashboard.
+    bool   diag_gk = false;   // Gatekeeper boot self-test result
+    bool   diag_wd = false;   // Watchdog init result
+    i32    diag_fmt = 0;      // ANativeWindow buffer format
+    i32    diag_w = 0, diag_h = 0;
 };
 
 // ---------------------------------------------------------------------------
@@ -65,7 +70,9 @@ static void host_boot(struct android_app* app, HostState* hs) {
         Gatekeeper::instance().enter_safe_mode("boot self-test failed");
         CG_LOG_ERROR("HOST", "SAFE MODE: evolucao desativada por omissao");
     }
-    if (!watchdog::init(hs->data_dir)) {
+    hs->diag_gk = !hs->safe_mode;
+    hs->diag_wd = watchdog::init(hs->data_dir);
+    if (!hs->diag_wd) {
         CG_LOG_ERROR("HOST", "watchdog init failed");
     }
     watchdog::register_slot(0, 2000000000LL);
@@ -101,6 +108,12 @@ static void draw_dashboard(DrawList& dl, f32 w, f32 h, const HostState& hs) {
     dl.text(6, y, line, hs.safe_mode ? kColorError : kColorDim); y += 14;
 
     snprintf(line, sizeof line, "WATCHDOG    : crashes=%u", hs.crashes);
+    dl.text(6, y, line, kColorDim); y += 14;
+
+    // On-screen diagnostics: report what the phone reports, no PC needed.
+    snprintf(line, sizeof line, "DIAG        : fmt=%d win=%dx%d gk=%d wd=%d",
+             hs.diag_fmt, hs.diag_w, hs.diag_h,
+             (int)hs.diag_gk, (int)hs.diag_wd);
     dl.text(6, y, line, kColorDim); y += 14;
 
     snprintf(line, sizeof line, "STATE DIR   : %s", hs.data_dir);
@@ -143,6 +156,10 @@ static void render(struct android_app* app, const HostState& hs, bool booted) {
                     buf.width, buf.height, buf.stride, (int)buf.format);
         logged_format = true;
     }
+    // Mirror the window geometry into the dashboard diagnostics.
+    const_cast<HostState&>(hs).diag_fmt = buf.format;
+    const_cast<HostState&>(hs).diag_w = buf.width;
+    const_cast<HostState&>(hs).diag_h = buf.height;
 
     // Virtual framebuffer at half resolution, then pixel-doubled.
     const usize vw = (usize)buf.width / 2 ? (usize)buf.width / 2 : 1;
