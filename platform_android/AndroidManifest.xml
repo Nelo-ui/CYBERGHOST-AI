@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   CYBERGHOST AI: Android manifest.
-  UI: plain android.* Views (MainActivity) -- stable on every device, real
+  UI: plain android.* Views (MainActivity): stable on every device, real
   keyboard input, no custom rasterizer. Inference, Gatekeeper and evolution
   live in libcybergost.so behind the Engine JNI facade.
 
-  NOTA (pt-PT): targetSdkVersion 28 e intencional — permite dlopen de
+  NOTA (pt-PT): targetSdkVersion 28 e intencional, permite dlopen de
   bibliotecas geradas pelo motor de evolucao no diretorio de dados da app
   (instalacao por sideload). Em targetSdk >= 29 o Android bloqueia execucao
   de codigo em diretorias gravaveis.
