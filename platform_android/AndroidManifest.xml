@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  CYBERGHOST AI: Android manifest.
+  UI: plain android.* Views (MainActivity): stable on every device, real
+  keyboard input, no custom rasterizer. Inference, Gatekeeper and evolution
+  live in libcybergost.so behind the Engine JNI facade.
+
+  NOTA (pt-PT): targetSdkVersion 28 e intencional, permite dlopen de
+  bibliotecas geradas pelo motor de evolucao no diretorio de dados da app
+  (instalacao por sideload). Em targetSdk >= 29 o Android bloqueia execucao
+  de codigo em diretorias gravaveis.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+          package="com.cybergost.ai"
+          android:versionCode="2"
+          android:versionName="0.2.0">
+
+    <uses-sdk android:minSdkVersion="21" android:targetSdkVersion="28"/>
+
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+
+    <application
+        android:label="CYBERGOST AI"
+        android:hasCode="true"
+        android:extractNativeLibs="true">
+        <activity
+            android:name=".MainActivity"
+            android:label="CYBERGOST AI"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|keyboardHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
