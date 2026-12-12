@@ -44,7 +44,9 @@ public class MainActivity extends Activity {
     private static final String MODEL_SMALL_URL =
             "https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/resolve/main/SmolLM2-135M-Instruct-Q8_0.gguf";
     private static final String MODEL_SMALL_URL_FALLBACK =
-            "https://huggingface.co/Triangle104/SmolLM2-135M-Instruct-Q8_0-GGUF/resolve/main/smollm2-135m-instruct-q8_0.gguf";
+            "https://huggingface.co/unsloth/SmolLM2-135M-Instruct-GGUF/resolve/main/SmolLM2-135M-Instruct-Q8_0.gguf";
+    private static final String MODEL_SMALL_URL_FALLBACK2 =
+            "https://huggingface.co/lmstudio-community/SmolLM2-135M-Instruct-GGUF/resolve/main/SmolLM2-135M-Instruct-Q8_0.gguf";
     private static final String MODEL_LARGE_URL =
             "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q8_0.gguf";
     private static final String MODEL_LARGE_URL_FALLBACK =
@@ -409,11 +411,12 @@ public class MainActivity extends Activity {
                 .setItems(items.toArray(new String[0]), (d, which) -> {
                     String a = actions.get(which);
                     if ("dl_small".equals(a)) downloadModel(
-                            new String[]{MODEL_SMALL_URL, MODEL_SMALL_URL_FALLBACK},
-                            "smollm2-135m-instruct-q8_0.gguf");
+                            new String[]{MODEL_SMALL_URL, MODEL_SMALL_URL_FALLBACK,
+                                         MODEL_SMALL_URL_FALLBACK2},
+                            "smollm2-135m-instruct-q8_0.gguf", 300);
                     else if ("dl_large".equals(a)) downloadModel(
                             new String[]{MODEL_LARGE_URL, MODEL_LARGE_URL_FALLBACK},
-                            "qwen2.5-0.5b-instruct-q8_0.gguf");
+                            "qwen2.5-0.5b-instruct-q8_0.gguf", 750);
                     else Engine.loadModel(a);
                 })
                 .setNegativeButton("Cancel", null)
@@ -450,18 +453,62 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void downloadModel(String[] urls, String name) {
+    private static HttpURLConnection openFollowing(String url, String range)
+            throws Exception {
+        for (int hop = 0; hop < 6; ++hop) {
+            HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+            c.setInstanceFollowRedirects(false);
+            c.setConnectTimeout(30000);
+            c.setReadTimeout(60000);
+            c.setRequestProperty("User-Agent", "CYBERGOST-AI/0.1.0");
+            if (range != null) c.setRequestProperty("Range", range);
+            c.connect();
+            int code = c.getResponseCode();
+            if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                String loc = c.getHeaderField("Location");
+                c.disconnect();
+                if (loc == null || loc.length() == 0)
+                    throw new java.io.IOException("HTTP " + code + " without Location");
+                url = new URL(new URL(url), loc).toString();
+                continue;
+            }
+            return c;
+        }
+        throw new java.io.IOException("too many redirects");
+    }
+
+    private static String hostOf(String u) {
+        try { return new URL(u).getHost(); } catch (Exception e) { return u; }
+    }
+
+    private static String headHex(byte[] b, int n) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < n; ++i) {
+            if (i > 0) sb.append(' ');
+            sb.append(String.format("%02x", b[i]));
+        }
+        return sb.toString();
+    }
+
+    private void downloadModel(String[] urls, String name, long minFreeMb) {
         File dest = new File(modelsDir, name);
         if (dest.exists() && dest.length() > 1024 * 1024) {
             if (looksLikeGguf(dest)) {
                 Engine.loadModel(dest.getAbsolutePath());
                 toast("Model already downloaded — loading");
                 return;
-            } else {
-                appendLine("⚠ Corrupt model file on disk (" + name
-                        + ") — re-downloading…");
-                dest.delete();
             }
+            appendLine("⚠ Corrupt model file on disk (" + name
+                    + ") — re-downloading…");
+            dest.delete();
+        }
+        long free = modelsDir.getUsableSpace();
+        if (free < minFreeMb * 1024L * 1024L) {
+            String msg = "Not enough storage: " + (free / 1048576)
+                    + " MB free, need ~" + minFreeMb + " MB. Free up space first.";
+            appendLine("⚠ " + msg);
+            toast(msg);
+            return;
         }
 
         LinearLayout box = new LinearLayout(this);
@@ -484,71 +531,124 @@ public class MainActivity extends Activity {
                 .create();
         dlg.setButton(AlertDialog.BUTTON_POSITIVE, "Retry", (d, w) -> {
             try { dlg.dismiss(); } catch (Throwable ignored) {}
-            downloadModel(urls, name);
+            downloadModel(urls, name, minFreeMb);
         });
         dlg.show();
 
         new Thread(() -> {
             File tmp = new File(modelsDir, name + ".part");
-            long done = 0;
             boolean ok = false;
             String err = null;
             for (int u = 0; u < urls.length && !ok; ++u) {
-                done = 0;
-                long total = -1;
-                try {
-                    HttpURLConnection c = (HttpURLConnection) new URL(urls[u]).openConnection();
-                    c.setInstanceFollowRedirects(true);
-                    c.setConnectTimeout(30000);
-                    c.setReadTimeout(60000);
-                    c.setRequestProperty("User-Agent", "CYBERGOST-AI/0.1.0");
-                    c.connect();
-                    int code = c.getResponseCode();
-                    if (code < 200 || code >= 300) {
-                        err = "HTTP " + code;
-                        c.disconnect();
-                        continue;
-                    }
-                    total = c.getContentLength();
-                    InputStream in = c.getInputStream();
-                    FileOutputStream out = new FileOutputStream(tmp);
-                    byte[] buf = new byte[1 << 16];
-                    int n;
-                    while ((n = in.read(buf)) > 0) {
-                        out.write(buf, 0, n);
-                        done += n;
-                        if (total > 0) {
-                            final int pct = (int) (done * 100 / total);
-                            final long d = done, t = total;
-                            ui.post(() -> {
-                                bar.setProgress(pct);
-                                status.setText(String.format("%.0f / %.0f MB",
-                                        d / 1048576.0, t / 1048576.0));
-                            });
+                // attempt 0 resumes an existing partial file, attempt 1
+                // restarts clean; then we move to the next mirror.
+                for (int attempt = 0; attempt < 2 && !ok; ++attempt) {
+                    err = null;
+                    try {
+                        final long already = (attempt == 0 && tmp.exists()
+                                && tmp.length() > 4096 && looksLikeGguf(tmp))
+                                ? tmp.length() : 0;
+                        if (already == 0 && tmp.exists()) tmp.delete();
+                        HttpURLConnection c = openFollowing(urls[u],
+                                already > 0 ? ("bytes=" + already + "-") : null);
+                        int code = c.getResponseCode();
+                        if (code < 200 || code >= 300) {
+                            err = "HTTP " + code + " from " + hostOf(urls[u]);
+                            c.disconnect();
+                            tmp.delete();
+                            break;
                         }
+                        final boolean resuming = (code == 206 && already > 0);
+                        final long startAt = resuming ? already : 0;
+                        final long remaining = c.getContentLength();
+                        final long fileTotal = remaining > 0
+                                ? remaining + startAt : -1;
+                        InputStream in = c.getInputStream();
+                        FileOutputStream out;
+                        byte[] head = new byte[4];
+                        long done = startAt;
+                        if (resuming) {
+                            out = new FileOutputStream(tmp, true);
+                        } else {
+                            // Validate the payload in-flight: an HTML block/
+                            // auth page (network interception) fails right
+                            // here with a self-explaining error, not after
+                            // saving megabytes of junk.
+                            int got = 0;
+                            while (got < 4) {
+                                int r = in.read(head, got, 4 - got);
+                                if (r < 0) break;
+                                got += r;
+                            }
+                            if (got < 4 || head[0] != 'G' || head[1] != 'G'
+                                    || head[2] != 'U' || head[3] != 'F') {
+                                String ct = c.getContentType();
+                                err = "the network returned "
+                                        + (ct != null ? ct : "unknown data")
+                                        + " instead of the model (first bytes: "
+                                        + headHex(head, got)
+                                        + "). Your Wi-Fi or mobile data provider "
+                                        + "is intercepting the download — try "
+                                        + "another network.";
+                                in.close();
+                                c.disconnect();
+                                tmp.delete();
+                                break;
+                            }
+                            out = new FileOutputStream(tmp, false);
+                            out.write(head);
+                            done += 4;
+                        }
+                        byte[] buf = new byte[1 << 16];
+                        int n;
+                        while ((n = in.read(buf)) > 0) {
+                            out.write(buf, 0, n);
+                            done += n;
+                            if (fileTotal > 0) {
+                                final int pct = (int) (done * 100 / fileTotal);
+                                final long d = done, t = fileTotal;
+                                ui.post(() -> {
+                                    bar.setProgress(pct);
+                                    status.setText(String.format("%.0f / %.0f MB",
+                                            d / 1048576.0, t / 1048576.0));
+                                });
+                            }
+                        }
+                        out.getFD().sync();
+                        out.close();
+                        in.close();
+                        c.disconnect();
+                        if (fileTotal > 0 && done < fileTotal) {
+                            err = "connection closed at " + (done / 1048576)
+                                    + " of " + (fileTotal / 1048576)
+                                    + " MB — resuming…";
+                            continue;
+                        }
+                        if (done > 1024 * 1024) {
+                            ok = true;
+                        } else {
+                            err = "download too small";
+                            tmp.delete();
+                        }
+                    } catch (Exception e) {
+                        err = e.toString();
                     }
-                    out.getFD().sync();
-                    out.close();
-                    in.close();
-                    c.disconnect();
-                    ok = done > 1024 * 1024;
-                    if (!ok) err = "download too small, retry";
-                } catch (Exception e) {
-                    err = e.toString();
                 }
             }
-            final boolean fok0 = ok;
-            if (fok0) {
-                if (!looksLikeGguf(tmp)) {
-                    err = "file is not a valid GGUF model";
-                    tmp.delete();
-                } else if (!tmp.renameTo(dest) && !dest.exists()) {
+            if (ok && !looksLikeGguf(tmp)) {
+                err = "file is not a valid GGUF model";
+                ok = false;
+                tmp.delete();
+            }
+            if (ok) {
+                if (!tmp.renameTo(dest) && !dest.exists()) {
                     err = "could not finalize the downloaded file";
+                    ok = false;
                 } else {
                     Engine.loadModel(dest.getAbsolutePath());
                 }
             }
-            final boolean fok = fok0 && err == null;
+            final boolean fok = ok;
             final String ferr = err;
             ui.post(() -> {
                 if (fok) {
@@ -557,8 +657,9 @@ public class MainActivity extends Activity {
                 } else {
                     String friendly = friendlyError(ferr);
                     String msg = "Download failed — " + friendly
-                            + "\n\nTip: tap Retry, or download the file with your "
-                            + "browser and tap MODEL to load it from Downloads.";
+                            + "\n\nTip: tap Retry (it resumes where it stopped), "
+                            + "or download the file with your browser and tap "
+                            + "≡ → 🧠 AI model to load it from Downloads.";
                     status.setText(msg);
                     showErrorOnce("⚠ " + msg + "\n(raw: " + ferr + ")");
                 }
