@@ -71,22 +71,39 @@ public:
         pos_ = 0;
     }
 
+    // Shrinks the KV cache reservation to `max_seq` positions. A 0.5B model
+    // with a 32k context would otherwise reserve ~800 MB of RAM for cache
+    // data the chat layer never touches. Call immediately after load_gguf
+    // (before any forward): cached positions are discarded.
+    void limit_context(usize max_seq) {
+        if (!loaded_ || max_seq == 0 || max_seq >= cfg_.max_seq || pos_ != 0)
+            return;
+        cfg_.max_seq = max_seq;
+        cache_.reallocate(cfg_.n_layers,
+                          AttentionConfig{cfg_.n_heads, cfg_.head_dim,
+                                          cfg_.n_kv_heads},
+                          cfg_.max_seq);
+    }
+
 private:
     ModelConfig cfg_;
     KvCache cache_;
-    Vec<Tensor> w_;             // per-layer weights, looked up by name
-    Tensor tok_emb_;
-    Tensor out_norm_;
-    Tensor out_proj_;           // output head (optional when shared)
-    Vec<Tensor> layer_norm1_;   // attention norm
-    Vec<Tensor> layer_norm2_;   // post-attention norm
-    Vec<Tensor> layer_wq_;
-    Vec<Tensor> layer_wk_;
-    Vec<Tensor> layer_wv_;
-    Vec<Tensor> layer_wo_;
-    Vec<Tensor> layer_w1_;      // gate
-    Vec<Tensor> layer_w2_;      // down
-    Vec<Tensor> layer_w3_;      // up
+    // Weights are borrowed views into the GGUF mmap (zero-copy): the file
+    // mapping below must outlive every forward() call. RAM cost is the mapped
+    // file itself, not a 4x f32 heap copy.
+    GgufFile file_;
+    QTensor tok_emb_;
+    Vec<f32> out_norm_;
+    QTensor out_proj_;          // output head (optional when shared)
+    Vec<Vec<f32>> layer_norm1_; // attention norm (dequantized, tiny)
+    Vec<Vec<f32>> layer_norm2_; // post-attention norm
+    Vec<QTensor> layer_wq_;
+    Vec<QTensor> layer_wk_;
+    Vec<QTensor> layer_wv_;
+    Vec<QTensor> layer_wo_;
+    Vec<QTensor> layer_w1_;     // gate
+    Vec<QTensor> layer_w2_;     // down
+    Vec<QTensor> layer_w3_;     // up
 
     // scratch buffers sized once at load
     f32* x_ = nullptr;
@@ -101,15 +118,15 @@ private:
     f32* ff2_ = nullptr;
     f32* logits_ = nullptr;
     f32* inv_freq_ = nullptr;
-    Vec<Tensor> layer_bq_;      // optional QKV biases (Qwen2 family)
-    Vec<Tensor> layer_bk_;
-    Vec<Tensor> layer_bv_;
+    Vec<Vec<f32>> layer_bq_;    // optional QKV biases (Qwen2 family)
+    Vec<Vec<f32>> layer_bk_;
+    Vec<Vec<f32>> layer_bv_;
     usize pos_ = 0;
     bool loaded_ = false;
 
     void rope(f32* v, usize n_rot, usize position);
-    bool load_layer(Tensor& t, const char* name, usize rows,
-                    usize cols, GgufFile& f, Str* err);
+    bool load_q(QTensor& dst, const char* name, usize rows, usize cols, Str* err);
+    bool load_vec(Vec<f32>& dst, const char* name, usize n, Str* err);
 };
 
 } // namespace te

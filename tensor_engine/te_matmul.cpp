@@ -16,6 +16,24 @@ void matvec(const f32* w, usize N, usize K, const f32* x, f32* y) {
     }
 }
 
+void matvec_q(const QTensor& w, const f32* x, f32* y) {
+    const usize N = w.rows(), K = w.cols();
+    if (!w.valid()) return;
+    if (const f32* dense = w.f32_data()) {
+        matvec(dense, N, K, x, y);
+        return;
+    }
+    // One dequantized row at a time; the scratch lives across calls so the
+    // hot loop never touches the allocator.
+    static thread_local Vec<f32> scratch;
+    if (scratch.size() < K) scratch.resize(K);
+    f32* row = scratch.data();
+    for (usize r = 0; r < N; ++r) {
+        w.dequant_row(r, row);
+        y[r] = simd_dot(row, x, K);
+    }
+}
+
 void matmul(const f32* x, usize M, usize K,
             const f32* w, usize N,
             f32* out) {

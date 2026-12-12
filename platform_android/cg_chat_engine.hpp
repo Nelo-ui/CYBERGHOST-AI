@@ -74,8 +74,17 @@ public:
             set_error(err ? err->c_str() : "model load failed");
             return false;
         }
-        // Practical on-device context cap (KV cache is f32).
+        // Practical on-device context cap (KV cache is f32): shrink the cache
+        // reservation (a 0.5B model with a 32k context would otherwise hold
+        // ~800 MB of RAM) and bound the prompt budget.
+        model_.limit_context(2048);
         ctx_cap_ = model_.config().max_seq < 2048 ? model_.config().max_seq : 2048;
+        // Sampling tuned for small on-device instruct models: coherent,
+        // low-noise answers instead of scattered tokens.
+        sampler_.temperature = 0.7f;
+        sampler_.top_k = 20;
+        sampler_.top_p = 0.9f;
+        sampler_.repeat_penalty = 1.15f;
         sampler_.seed((u64)now_ns_());
         path_.assign(path);
         pthread_mutex_lock(&mu_);
@@ -217,8 +226,10 @@ private:
         if (bpe_) {
             // ChatML (Qwen2 family).
             prompt.append("<|im_start|>system\n");
-            prompt.append("You are CYBERGHOST AI, a helpful on-device assistant. "
-                          "Answer directly and concisely.");
+            prompt.append("You are CYBERGHOST AI, a friendly, knowledgeable "
+                          "assistant running fully offline on this phone. "
+                          "Answer the user directly, naturally and concisely. "
+                          "Never invent tool names or menus.");
             if (ctx_note_.size()) {
                 prompt.append("\nContext: ");
                 prompt.append(ctx_note_);

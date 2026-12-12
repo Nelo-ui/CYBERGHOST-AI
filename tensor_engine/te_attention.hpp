@@ -20,6 +20,14 @@ class KvCache {
 public:
     ~KvCache() { free(k_); free(v_); }
     void reset(usize n_layers, const AttentionConfig& cfg, usize max_seq);
+    // Frees and re-allocates the cache at a new size (used to shrink an
+    // oversized allocation after load; invalidates all cached positions).
+    void reallocate(usize n_layers, const AttentionConfig& cfg, usize max_seq) {
+        free(k_); free(v_);
+        k_ = nullptr; v_ = nullptr;
+        capacity_ = 0;
+        reset(n_layers, cfg, max_seq);
+    }
     usize length() const { return len_; }
     // Layer accessors: k[l] row t has n_kv_heads*head_dim floats.
     f32* k(usize layer, usize t) { return k_ + (layer * max_seq_ + t) * kv_dim_; }

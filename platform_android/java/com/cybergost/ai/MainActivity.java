@@ -116,7 +116,11 @@ public class MainActivity extends Activity {
         logBg.setColor(0xff16161e);
         logBg.setCornerRadius(px(8));
         chatLog.setBackground(logBg);
-        chatLog.setText("Tap MODEL to load the AI brain (one-tap download), then talk here.\n");
+        chatLog.setText("Hi! I'm CYBERGHOST AI \u2014 I run entirely on this phone, "
+                + "no cloud, no tokens, no limits.\n\n"
+                + "First time? Tap \u2261 \u2192 \ud83e\udde0 AI model and pick a brain "
+                + "(SmolLM2 is a 145 MB quick start; Qwen2.5 is 630 MB and smarter). "
+                + "Then just talk to me.\n");
 
         scroller = new ScrollView(this);
         scroller.addView(chatLog, new ViewGroup.LayoutParams(
@@ -150,24 +154,41 @@ public class MainActivity extends Activity {
         });
         inputRow.addView(input, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        // Chat-first layout: the conversation owns the screen; everything the
+        // assistant needs lives behind one small menu (like any chat app).
+        inputRow.addView(button("\u2261", v -> showMenuDialog()), rowMenu());
         inputRow.addView(button("SEND", v -> doSend()), rowBtn());
         root.addView(inputRow);
-
-        LinearLayout row1 = new LinearLayout(this);
-        row1.setOrientation(LinearLayout.HORIZONTAL);
-        row1.setPadding(0, px(4), 0, 0);
-        row1.addView(button("MODEL", v -> showModelDialog()), rowBtn());
-        row1.addView(button("WEB", v -> showWebDialog()), rowBtn());
-        row1.addView(button("EVOLVE", v -> showEvolveDialog()), rowBtn());
-        root.addView(row1);
-
-        LinearLayout row2 = new LinearLayout(this);
-        row2.setOrientation(LinearLayout.HORIZONTAL);
-        row2.setPadding(0, px(4), 0, 0);
-        row2.addView(button("STOP", v -> Engine.stop()), rowBtn());
-        row2.addView(button("CLEAR", v -> doClear()), rowBtn());
-        root.addView(row2);
         return root;
+    }
+
+    private LinearLayout.LayoutParams rowMenu() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(px(4), 0, 0, 0);
+        return lp;
+    }
+
+    private void showMenuDialog() {
+        String[] items = {
+                "\ud83e\udde0  AI model (download / load / switch)",
+                "\ud83c\udf10  Read a web page into my memory",
+                "\u23f9  Stop generating",
+                "\ud83d\udd01  Clear conversation",
+                "\ud83e\udd16  Evolution core (advanced)",
+        };
+        new AlertDialog.Builder(this)
+                .setTitle("Menu")
+                .setItems(items, (d, which) -> {
+                    if (which == 0) showModelDialog();
+                    else if (which == 1) showWebDialog();
+                    else if (which == 2) Engine.stop();
+                    else if (which == 3) doClear();
+                    else showEvolveDialog();
+                })
+                .setNegativeButton("Close", null)
+                .show();
     }
 
     private LinearLayout.LayoutParams rowBtn() {
@@ -217,11 +238,29 @@ public class MainActivity extends Activity {
                 appendLine("ENGINE " + report);
                 appendLine("PHONE " + tel);
                 if (!hasModelOnDisk()) {
-                    appendLine("No AI model on the device yet. Tap MODEL -> "
-                            + "download SmolLM2-135M (145 MB, fast) to start.");
+                    appendLine("No AI model on the device yet. Tap \u2261 \u2192 "
+                            + "\ud83e\udde0 AI model \u2192 download SmolLM2-135M "
+                            + "(145 MB, fast) to start.");
+                } else {
+                    autoLoadBestModel();
                 }
             });
         }, "cg-boot").start();
+    }
+
+    // Plug-and-play: when the app starts and a brain is already on the
+    // device, load it immediately \u2014 no menus needed.
+    private void autoLoadBestModel() {
+        String[] found = Engine.scanModels(modelDirs());
+        if (found == null || found.length == 0) return;
+        String best = found[0];
+        for (String p : found) {
+            String n = p.toLowerCase();
+            if (n.contains("qwen")) { best = p; break; }
+            if (n.contains("smollm") && !best.toLowerCase().contains("qwen")) best = p;
+        }
+        appendLine("Loading your AI (" + new File(best).getName() + ")\u2026");
+        Engine.loadModel(best);
     }
 
     private boolean hasModelOnDisk() {

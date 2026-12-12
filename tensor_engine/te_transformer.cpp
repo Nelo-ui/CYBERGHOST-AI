@@ -41,22 +41,39 @@ void TransformerModel::rope(f32* v, usize n_rot, usize position) {
     }
 }
 
-bool TransformerModel::load_layer(Tensor& dst, const char* name,
-                                  usize rows, usize cols,
-                                  GgufFile& f, Str* err) {
-    dst = f.load_tensor(name, err);
-    if (!dst.data()) return false;
-    if (dst.rows() != rows || dst.cols() != cols) {
+bool TransformerModel::load_q(QTensor& dst, const char* name,
+                              usize rows, usize cols, Str* err) {
+    GgufView v;
+    if (!file_.tensor_view(name, &v, err)) return false;
+    // rows == 0 accepts any row count (used for token_embd, whose row count
+    // defines the real vocabulary).
+    if ((rows != 0 && v.rows != rows) || v.cols != cols) {
         if (err) err->append(": bad shape", 11);
         return false;
     }
+    dst = QTensor(v.data, v.dtype, v.rows, v.cols);
+    return true;
+}
+
+bool TransformerModel::load_vec(Vec<f32>& dst, const char* name,
+                                usize n, Str* err) {
+    GgufView v;
+    if (!file_.tensor_view(name, &v, err)) return false;
+    if (v.rows * v.cols != n) {
+        if (err) err->append(": bad shape", 11);
+        return false;
+    }
+    dst.resize(n);
+    QTensor qt(v.data, v.dtype, v.rows, v.cols);
+    for (usize r = 0; r < v.rows; ++r)
+        qt.dequant_row(r, dst.data() + r * v.cols);
     return true;
 }
 
 bool TransformerModel::load_gguf(const char* path, Str* err) {
     unload();
-    GgufFile f;
-    if (!f.open(path, err)) return false;
+    if (!file_.open(path, err)) return false;
+    GgufFile& f = file_;
 
     auto kv_u64 = [&](const char* k, u64 def) {
         const GgufKv* v = f.kv(k);
@@ -111,9 +128,11 @@ bool TransformerModel::load_gguf(const char* path, Str* err) {
     }
 
     // Embeddings and final norm.
-    tok_emb_ = f.load_tensor("token_embd", err);
-    if (!tok_emb_.data() || tok_emb_.cols() != cfg_.d_model ||
-        tok_emb_.rows() < cfg_.vocab_size) {
+    if (!load_q(tok_emb_, "token_embd", 0, cfg_.d_model, err)) {
+        if (err && err->empty()) *err = "GGUF: bad token_embd";
+        return false;
+    }
+    if (tok_emb_.cols() != cfg_.d_model || tok_emb_.rows() < cfg_.vocab_size) {
         if (err) *err = "GGUF: bad token_embd";
         return false;
     }
@@ -122,14 +141,13 @@ bool TransformerModel::load_gguf(const char* path, Str* err) {
     // index this, so a stale default here corrupts generation.
     if (tok_emb_.rows() > cfg_.vocab_size)
         cfg_.vocab_size = tok_emb_.rows();
-    out_norm_ = f.load_tensor("output_norm", err);
-    if (!out_norm_.data() || out_norm_.size() != cfg_.d_model) {
-        if (err) *err = "GGUF: bad output_norm";
+    if (!load_vec(out_norm_, "output_norm", cfg_.d_model, err)) {
+        if (err && err->empty()) *err = "GGUF: bad output_norm";
         return false;
     }
     if (!cfg_.share_input_output_emb) {
-        out_proj_ = f.load_tensor("output", err);
-        if (!out_proj_.data()) return false;
+        if (!load_q(out_proj_, "output", cfg_.vocab_size, cfg_.d_model, err))
+            return false;
     }
 
     const usize L = cfg_.n_layers;
@@ -142,49 +160,35 @@ bool TransformerModel::load_gguf(const char* path, Str* err) {
     char name[64];
     for (usize l = 0; l < L; ++l) {
         snprintf(name, sizeof name, "blk.%zu.attn_norm", l);
-        layer_norm1_[l] = f.load_tensor(name, err);
-        if (!layer_norm1_[l].data()) return false;
+        if (!load_vec(layer_norm1_[l], name, cfg_.d_model, err)) return false;
         snprintf(name, sizeof name, "blk.%zu.ffn_norm", l);
-        layer_norm2_[l] = f.load_tensor(name, err);
-        if (!layer_norm2_[l].data()) return false;
+        if (!load_vec(layer_norm2_[l], name, cfg_.d_model, err)) return false;
 
         const usize kv_rows = cfg_.n_kv_heads * cfg_.head_dim;
         snprintf(name, sizeof name, "blk.%zu.attn_q", l);
-        if (!load_layer(layer_wq_[l], name, cfg_.d_model, cfg_.d_model, f, err)) return false;
+        if (!load_q(layer_wq_[l], name, cfg_.d_model, cfg_.d_model, err)) return false;
         snprintf(name, sizeof name, "blk.%zu.attn_k", l);
-        if (!load_layer(layer_wk_[l], name, kv_rows, cfg_.d_model, f, err)) return false;
+        if (!load_q(layer_wk_[l], name, kv_rows, cfg_.d_model, err)) return false;
         snprintf(name, sizeof name, "blk.%zu.attn_v", l);
-        if (!load_layer(layer_wv_[l], name, kv_rows, cfg_.d_model, f, err)) return false;
+        if (!load_q(layer_wv_[l], name, kv_rows, cfg_.d_model, err)) return false;
         snprintf(name, sizeof name, "blk.%zu.attn_output", l);
-        if (!load_layer(layer_wo_[l], name, cfg_.d_model, cfg_.d_model, f, err)) return false;
+        if (!load_q(layer_wo_[l], name, cfg_.d_model, cfg_.d_model, err)) return false;
 
         snprintf(name, sizeof name, "blk.%zu.ffn_gate", l);
-        if (!load_layer(layer_w1_[l], name, cfg_.d_ff, cfg_.d_model, f, err)) return false;
+        if (!load_q(layer_w1_[l], name, cfg_.d_ff, cfg_.d_model, err)) return false;
         snprintf(name, sizeof name, "blk.%zu.ffn_down", l);
-        if (!load_layer(layer_w2_[l], name, cfg_.d_model, cfg_.d_ff, f, err)) return false;
+        if (!load_q(layer_w2_[l], name, cfg_.d_model, cfg_.d_ff, err)) return false;
         snprintf(name, sizeof name, "blk.%zu.ffn_up", l);
-        if (!load_layer(layer_w3_[l], name, cfg_.d_ff, cfg_.d_model, f, err)) return false;
+        if (!load_q(layer_w3_[l], name, cfg_.d_ff, cfg_.d_model, err)) return false;
 
         // Optional QKV biases (present in the Qwen2 family, absent in llama).
-        layer_bq_[l] = Tensor(); layer_bk_[l] = Tensor(); layer_bv_[l] = Tensor();
         snprintf(name, sizeof name, "blk.%zu.attn_q.bias", l);
-        if (const GgufTensorInfo* bi = f.tensor_info(name)) {
-            (void)bi;
-            Str berr;
-            layer_bq_[l] = f.load_tensor(name, &berr);
-            if (!layer_bq_[l].data() || layer_bq_[l].rows() != 1 ||
-                layer_bq_[l].cols() != cfg_.d_model) {
-                if (err) *err = "GGUF: bad attn_q.bias";
-                return false;
-            }
+        if (f.tensor_info(name)) {
+            if (!load_vec(layer_bq_[l], name, cfg_.d_model, err)) return false;
             snprintf(name, sizeof name, "blk.%zu.attn_k.bias", l);
-            layer_bk_[l] = f.load_tensor(name, &berr);
+            if (!load_vec(layer_bk_[l], name, kv_rows, err)) return false;
             snprintf(name, sizeof name, "blk.%zu.attn_v.bias", l);
-            layer_bv_[l] = f.load_tensor(name, &berr);
-            if (!layer_bk_[l].data() || !layer_bv_[l].data()) {
-                if (err) *err = "GGUF: bad attn_k/v.bias";
-                return false;
-            }
+            if (!load_vec(layer_bv_[l], name, kv_rows, err)) return false;
         }
     }
 
@@ -218,9 +222,12 @@ bool TransformerModel::load_gguf(const char* path, Str* err) {
 }
 
 void TransformerModel::unload() {
-    tok_emb_ = Tensor();
-    out_norm_ = Tensor();
-    out_proj_ = Tensor();
+    // QTensor views borrow from file_; closing the mapping first makes any
+    // stale pointer unusable, so clear them in the same breath.
+    file_.close();
+    tok_emb_ = QTensor();
+    out_proj_ = QTensor();
+    out_norm_.clear();
     layer_norm1_.clear(); layer_norm2_.clear();
     layer_wq_.clear(); layer_wk_.clear(); layer_wv_.clear(); layer_wo_.clear();
     layer_w1_.clear(); layer_w2_.clear(); layer_w3_.clear();
@@ -241,18 +248,19 @@ const f32* TransformerModel::forward(u32 token) {
     const usize KV = cfg_.n_kv_heads * cfg_.head_dim;
     const usize L = cfg_.n_layers;
 
-    memcpy(x_, tok_emb_.row(token), DM * sizeof(f32));
+    tok_emb_.dequant_row(token, x_);
 
     for (usize l = 0; l < L; ++l) {
         // RMSNorm (attention path).
         const f32 inv = simd_rms_norm_factor(x_, DM, cfg_.rms_eps);
-        for (usize i = 0; i < DM; ++i) xn_[i] = x_[i] * inv * layer_norm1_[l].data()[i];
+        const f32* n1 = layer_norm1_[l].data();
+        for (usize i = 0; i < DM; ++i) xn_[i] = x_[i] * inv * n1[i];
 
         // QKV projections (weights are row-major [out x in]).
-        matvec(layer_wq_[l].data(), DM, DM, xn_, xq_);
-        matvec(layer_wk_[l].data(), KV, DM, xn_, xk_);
-        matvec(layer_wv_[l].data(), KV, DM, xn_, xv_);
-        if (layer_bq_[l].data()) {
+        matvec_q(layer_wq_[l], xn_, xq_);
+        matvec_q(layer_wk_[l], xn_, xk_);
+        matvec_q(layer_wv_[l], xn_, xv_);
+        if (!layer_bq_[l].empty()) {
             simd_add(xq_, layer_bq_[l].data(), DM);
             simd_add(xk_, layer_bk_[l].data(), KV);
             simd_add(xv_, layer_bv_[l].data(), KV);
@@ -267,28 +275,29 @@ const f32* TransformerModel::forward(u32 token) {
         causal_attention(AttentionConfig{cfg_.n_heads, cfg_.head_dim, cfg_.n_kv_heads},
                          xq_, cache_.k(l, 0), cache_.v(l, 0), pos_ + 1,
                          scores_, attn_);
-        matvec(layer_wo_[l].data(), DM, DM, attn_, attn_out_);
+        matvec_q(layer_wo_[l], attn_, attn_out_);
         simd_add(x_, attn_out_, DM);
 
         // RMSNorm (MLP path) + SwiGLU.
         const f32 inv2 = simd_rms_norm_factor(x_, DM, cfg_.rms_eps);
-        for (usize i = 0; i < DM; ++i) xn_[i] = x_[i] * inv2 * layer_norm2_[l].data()[i];
-        matvec(layer_w1_[l].data(), cfg_.d_ff, DM, xn_, ff_);
-        matvec(layer_w3_[l].data(), cfg_.d_ff, DM, xn_, ff2_);
+        const f32* n2 = layer_norm2_[l].data();
+        for (usize i = 0; i < DM; ++i) xn_[i] = x_[i] * inv2 * n2[i];
+        matvec_q(layer_w1_[l], xn_, ff_);
+        matvec_q(layer_w3_[l], xn_, ff2_);
         simd_silu(ff_, ff_, cfg_.d_ff);
         for (usize i = 0; i < cfg_.d_ff; ++i) ff_[i] *= ff2_[i];
-        matvec(layer_w2_[l].data(), DM, cfg_.d_ff, ff_, attn_out_);
+        matvec_q(layer_w2_[l], ff_, attn_out_);
         simd_add(x_, attn_out_, DM);
     }
     ++pos_;
 
     // Final norm + head.
     const f32 invf = simd_rms_norm_factor(x_, DM, cfg_.rms_eps);
-    for (usize i = 0; i < DM; ++i) xn_[i] = x_[i] * invf * out_norm_.data()[i];
+    for (usize i = 0; i < DM; ++i) xn_[i] = x_[i] * invf * out_norm_[i];
     if (cfg_.share_input_output_emb) {
-        matvec(tok_emb_.data(), cfg_.vocab_size, DM, xn_, logits_);
+        matvec_q(tok_emb_, xn_, logits_);
     } else {
-        matvec(out_proj_.data(), cfg_.vocab_size, DM, xn_, logits_);
+        matvec_q(out_proj_, xn_, logits_);
     }
     return logits_;
 }

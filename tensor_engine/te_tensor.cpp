@@ -106,5 +106,36 @@ Tensor Tensor::from_raw(const char* name, DType t,
     return out;
 }
 
+void QTensor::dequant_row(usize r, f32* out) const {
+    CG_ASSERT(r < rows_);
+    const u8* p = row_ptr(r);
+    const usize n = cols_;
+    switch (dtype_) {
+        case DType::F32:
+            memcpy(out, p, n * sizeof(f32));
+            break;
+        case DType::F16:
+            for (usize i = 0; i < n; ++i) {
+                u16 h;
+                memcpy(&h, p + i * 2, 2);
+                out[i] = f16_to_f32(h);
+            }
+            break;
+        case DType::Q8_0: {
+            const usize bs = 32;
+            const usize nblocks = n / bs;
+            for (usize b = 0; b < nblocks; ++b) {
+                u16 sh;
+                memcpy(&sh, p + b * (bs + 2), 2);
+                const f32 scale = f16_to_f32(sh);
+                const i8* q = (const i8*)(p + b * (bs + 2) + 2);
+                f32* dst = out + b * bs;
+                for (usize i = 0; i < bs; ++i) dst[i] = scale * (f32)q[i];
+            }
+            break;
+        }
+    }
+}
+
 } // namespace te
 } // namespace cg

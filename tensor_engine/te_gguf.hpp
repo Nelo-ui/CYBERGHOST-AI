@@ -33,6 +33,12 @@ struct GgufTensorInfo {
     u64 n_bytes = 0;    // raw payload size
 };
 
+struct GgufView {
+    const u8* data = nullptr;
+    DType dtype = DType::F32;
+    usize rows = 0, cols = 0;
+};
+
 class GgufFile {
 public:
     ~GgufFile() { close(); }
@@ -50,6 +56,10 @@ public:
     // Dequantizes tensor `name` into a dense Tensor. Returns a null Tensor on
     // failure. The file must stay open for the lifetime of the call only.
     Tensor load_tensor(const char* name, Str* err) const;
+
+    // Zero-copy alternative: returns a borrowed view over the raw payload,
+    // which stays valid while the file stays open. No heap allocation.
+    bool tensor_view(const char* name, GgufView* out, Str* err) const;
 
     u64 tensor_count() const { return n_tensors_; }
     u64 kv_count() const { return n_kv_; }

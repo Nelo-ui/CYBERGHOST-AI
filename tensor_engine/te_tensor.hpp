@@ -67,5 +67,35 @@ private:
 // f16 -> f32 (IEEE 754 half precision, bit-exact).
 f32 f16_to_f32(u16 h);
 
+// Non-owning row-major view over a quantized tensor payload (the bytes stay
+// in the GGUF mmap). Zero heap cost per weight: F32/F16/Q8_0 rows are
+// dequantized on the fly by the GEMV kernel, so a 0.5B Q8_0 model costs only
+// its mapped-file footprint instead of 4x that in heap f32 copies.
+class QTensor {
+public:
+    QTensor() = default;
+    QTensor(const u8* data, DType dtype, usize rows, usize cols)
+        : data_(data), dtype_(dtype), rows_(rows), cols_(cols) {}
+
+    bool valid() const { return data_ != nullptr && rows_ != 0 && cols_ != 0; }
+    usize rows() const { return rows_; }
+    usize cols() const { return cols_; }
+    usize size() const { return rows_ * cols_; }
+    DType dtype() const { return dtype_; }
+    usize row_bytes() const { return cols_ * dtype_bytes_per_block(dtype_) / dtype_block_size(dtype_); }
+    const u8* row_ptr(usize r) const { return data_ + r * row_bytes(); }
+    // Raw f32 pointer, only when the payload is already F32 (fast path).
+    const f32* f32_data() const {
+        return dtype_ == DType::F32 ? (const f32*)data_ : nullptr;
+    }
+    // Dequantizes row `r` into `out` (cols_ f32 values, caller-owned).
+    void dequant_row(usize r, f32* out) const;
+
+private:
+    const u8* data_ = nullptr;
+    DType dtype_ = DType::F32;
+    usize rows_ = 0, cols_ = 0;
+};
+
 } // namespace te
 } // namespace cg

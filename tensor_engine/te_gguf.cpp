@@ -240,5 +240,29 @@ Tensor GgufFile::load_tensor(const char* name, Str* err) const {
                             (usize)ti->n_bytes, rows, cols);
 }
 
+bool GgufFile::tensor_view(const char* name, GgufView* out, Str* err) const {
+    const GgufTensorInfo* ti = tensor_info(name);
+    if (!ti) {
+        if (err) *err = "GGUF: tensor not found";
+        return false;
+    }
+    const u64 abs = data_off_ + ti->offset;
+    if (abs + ti->n_bytes > map_.size) {
+        if (err) *err = "GGUF: tensor payload out of range";
+        return false;
+    }
+    bool ok = false;
+    DType dt = map_dtype(ti->type, &ok);
+    if (!ok) {
+        if (err) *err = "GGUF: unsupported dtype";
+        return false;
+    }
+    out->data = (const u8*)map_.data + abs;
+    out->dtype = dt;
+    out->cols = (usize)ti->dims[0];
+    out->rows = ti->n_dims >= 2 ? (usize)ti->dims[1] : 1;
+    return true;
+}
+
 } // namespace te
 } // namespace cg
