@@ -317,8 +317,8 @@ public class MainActivity extends Activity {
             header.setText("ERROR: " + modelField);
             header.setTextColor(COL_ERROR);
             showErrorOnce("ERROR: " + modelField
-                    + "\n-> If this happened while loading a model, tap MODEL "
-                    + "and pick it again (or re-download it).");
+                    + "\n-> If this happened while loading a model, tap ≡ → "
+                    + "🧠 AI model and pick it again (or re-download it).");
         } else if (!generating) {
             if ("ready".equals(newPhase)) {
                 header.setText("READY · " + modelField + " · "
@@ -328,7 +328,7 @@ public class MainActivity extends Activity {
                 header.setText("Loading AI model… first load can take a while");
                 header.setTextColor(0xffe0b030);
             } else if (booted) {
-                header.setText("NO MODEL LOADED · tap MODEL");
+                header.setText("NO MODEL LOADED · tap ≡ → AI model");
                 header.setTextColor(0xffe0b030);
             }
         }
@@ -366,7 +366,7 @@ public class MainActivity extends Activity {
         if ("loading".equals(phase)) { toast("Model still loading…"); return; }
         if ("boot".equals(phase)) { toast("Engine still booting…"); return; }
         if ("empty".equals(phase) || "error".equals(phase)) {
-            toast("Load a model first: tap MODEL");
+            toast("Load a model first: tap ≡ → 🧠 AI model");
             showModelDialog();
             return;
         }
@@ -456,6 +456,7 @@ public class MainActivity extends Activity {
             if (looksLikeGguf(dest)) {
                 Engine.loadModel(dest.getAbsolutePath());
                 toast("Model already downloaded — loading");
+                return;
             } else {
                 appendLine("⚠ Corrupt model file on disk (" + name
                         + ") — re-downloading…");
@@ -596,14 +597,17 @@ public class MainActivity extends Activity {
                 c.setRequestProperty("User-Agent", "CYBERGOST-AI/0.1.0");
                 c.connect();
                 if (c.getResponseCode() >= 200 && c.getResponseCode() < 300) {
-                    InputStream in = c.getInputStream();
+                    // Character-stream reader: decodes UTF-8 across chunk
+                    // boundaries (byte-chunk decoding corrupts accented text).
+                    java.io.Reader r = new java.io.InputStreamReader(
+                            c.getInputStream(), "UTF-8");
                     StringBuilder sb = new StringBuilder();
-                    byte[] buf = new byte[8192];
+                    char[] buf = new char[8192];
                     int n;
-                    while ((n = in.read(buf)) > 0 && sb.length() < 2000000) {
-                        sb.append(new String(buf, 0, n, "UTF-8"));
+                    while ((n = r.read(buf)) > 0 && sb.length() < 1000000) {
+                        sb.append(buf, 0, n);
                     }
-                    in.close();
+                    r.close();
                     text = stripHtml(sb.toString());
                 }
                 c.disconnect();

@@ -80,7 +80,8 @@ bool Gatekeeper::verify_bundle_signature(const u8* payload, usize payload_len,
     if (!stream) return false;
     memcpy(stream, DOMAIN, sizeof(DOMAIN) - 1);
     memcpy(stream + sizeof(DOMAIN) - 1, framed, sizeof(framed));
-    memcpy(stream + sizeof(DOMAIN) - 1 + sizeof(framed), payload, payload_len);
+    if (payload_len && payload)
+        memcpy(stream + sizeof(DOMAIN) - 1 + sizeof(framed), payload, payload_len);
     bool ok = ed25519::verify(sig, stream, total, owner_pubkey_);
     secure_zero(stream, total);
     free(stream);

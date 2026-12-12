@@ -71,6 +71,9 @@ public:
             bpe_ = nullptr;
         }
         if (!model_.load_gguf(path, err)) {
+            // Leave a consistent state: no tokenizer without a model.
+            delete spm_; spm_ = nullptr;
+            delete bpe_; bpe_ = nullptr;
             set_error(err ? err->c_str() : "model load failed");
             return false;
         }
@@ -221,6 +224,13 @@ private:
     }
 
     void run() {
+        // Snapshot the injected context under the lock: the UI may replace it
+        // (new web fetch) while this worker is running.
+        Str ctx_note;
+        pthread_mutex_lock(&mu_);
+        ctx_note.assign(ctx_note_.c_str());
+        pthread_mutex_unlock(&mu_);
+
         // Build the prompt from history (already includes the new user turn).
         Str prompt;
         if (bpe_) {
@@ -230,9 +240,9 @@ private:
                           "assistant running fully offline on this phone. "
                           "Answer the user directly, naturally and concisely. "
                           "Never invent tool names or menus.");
-            if (ctx_note_.size()) {
+            if (ctx_note.size()) {
                 prompt.append("\nContext: ");
-                prompt.append(ctx_note_);
+                prompt.append(ctx_note);
             }
             prompt.append("<|im_end|>\n");
             pthread_mutex_lock(&mu_);

@@ -55,8 +55,51 @@ static Str jstr_in(JNIEnv* env, jstring s) {
     return out;
 }
 
+// NewStringUTF requires well-formed modified UTF-8 and aborts on malformed
+// input on several Android versions; model output can contain truncated
+// multi-byte sequences. Coerce invalid bytes to '?' before crossing JNI.
+static Str utf8_sanitize(const Str& s) {
+    Str out;
+    const u8* p = (const u8*)s.c_str();
+    const usize n = s.size();
+    out.reserve(n + 1);
+    usize i = 0;
+    while (i < n) {
+        const u8 c = p[i];
+        usize cont = 0;                 // expected continuation bytes
+        u32 min_cp = 0;
+        if (c < 0x80) {
+            out.append_char((char)c);
+            ++i;
+            continue;
+        } else if ((c & 0xE0) == 0xC0) { cont = 1; min_cp = 0x80; }
+        else if ((c & 0xF0) == 0xE0) { cont = 2; min_cp = 0x800; }
+        else if ((c & 0xF8) == 0xF0) { cont = 3; min_cp = 0x10000; }
+        bool ok = cont != 0 && i + cont < n;
+        if (ok) {
+            u32 cp = c & (cont == 1 ? 0x1Fu : (cont == 2 ? 0x0Fu : 0x07u));
+            for (usize k = 1; k <= cont && ok; ++k) {
+                const u8 cc = p[i + k];
+                if ((cc & 0xC0) != 0x80) ok = false;
+                else cp = (cp << 6) | (cc & 0x3Fu);
+            }
+            if (cp < min_cp || cp > 0x10FFFF ||
+                (cp >= 0xD800 && cp <= 0xDFFF)) ok = false;
+        }
+        if (ok) {
+            out.append((const char*)p + i, cont + 1);
+            i += cont + 1;
+            continue;
+        }
+        out.append_char('?');
+        ++i;
+    }
+    return out;
+}
+
 static jstring jstr_out(JNIEnv* env, const Str& s) {
-    return env->NewStringUTF(s.c_str());
+    Str safe = utf8_sanitize(s);
+    return env->NewStringUTF(safe.c_str());
 }
 
 static const char* basename_of(const char* p) {
@@ -483,7 +526,7 @@ Java_com_cybergost_ai_Engine_send(JNIEnv* env, jclass, jstring msg) {
     Str m = jstr_in(env, msg);
     if (!m.size()) return JNI_FALSE;
     if (g_chat.state() != chat::ST_IDLE || !g_chat.loaded()) return JNI_FALSE;
-    g_chat.generate(m.c_str(), 384);
+    g_chat.generate(m.c_str(), 512);
     return JNI_TRUE;
 }
 

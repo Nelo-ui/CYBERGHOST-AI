@@ -315,6 +315,8 @@ static void sha512_block(Sha512Ctx* s, const u8* p) {
 }
 
 static void sha512_update(Sha512Ctx* s, const void* data, usize len) {
+    if (!len) return;                 // also avoids memcpy(dst, nullptr, 0)
+    CG_ASSERT(data);
     const u8* p = (const u8*)data;
     s->bits += (u64)len * 8;
     if (s->buf_len) {

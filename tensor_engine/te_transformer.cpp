@@ -326,16 +326,20 @@ u32 Sampler::sample(const f32* logits, usize vocab,
         tmp_heap.resize(vocab);
         work = tmp_heap.data();
     }
+    // Repeat penalty via a membership bitmap: with a 150k vocab and a 64-token
+    // window the naive per-token scan costs ~10M compares per generated token
+    // (measurably halving decode speed on phones); this costs one memset.
+    static thread_local Vec<u8> penal;
+    if (penal.size() < vocab) penal.resize(vocab);
+    memset(penal.data(), 0, vocab);
+    if (repeat_penalty > 0.0f && n_recent) {
+        for (usize r = 0; r < n_recent; ++r)
+            if (recent[r] < vocab) penal[recent[r]] = 1;
+    }
     for (usize i = 0; i < vocab; ++i) {
         f32 v = logits[i];
-        if (repeat_penalty > 0.0f && n_recent) {
-            for (usize r = 0; r < n_recent; ++r) {
-                if (recent[r] < vocab && recent[r] == (u32)i) {
-                    v = v > 0.0f ? v / repeat_penalty : v * repeat_penalty;
-                    break;
-                }
-            }
-        }
+        if (penal[i])
+            v = v > 0.0f ? v / repeat_penalty : v * repeat_penalty;
         work[i] = v / (temperature > 1e-6f ? temperature : 1e-6f);
     }
 
@@ -370,11 +374,16 @@ u32 Sampler::sample(const f32* logits, usize vocab,
     // probabilities descending, keep the smallest prefix whose cumulative
     // mass reaches top_p, zero the rest.
     if (top_p < 1.0f && k < vocab) {
-        Vec<f32> pv; Vec<u32> pi;
-        pv.resize(k); pi.resize(k);
+        // Count survivors first: tied logits at the top-k threshold can
+        // produce more than k survivors, and a fixed k-sized buffer would
+        // overflow (heap corruption found by the audit).
         usize m = 0;
+        for (usize i = 0; i < vocab; ++i) if (work[i] > 0.0f) ++m;
+        Vec<f32> pv; Vec<u32> pi;
+        pv.resize(m); pi.resize(m);
+        usize w = 0;
         for (usize i = 0; i < vocab; ++i) {
-            if (work[i] > 0.0f) { pv[m] = work[i] / sum; pi[m] = (u32)i; ++m; }
+            if (work[i] > 0.0f) { pv[w] = work[i] / sum; pi[w] = (u32)i; ++w; }
         }
         for (usize i = 1; i < m; ++i) {
             f32 v = pv[i]; u32 ix = pi[i]; usize j = i;
