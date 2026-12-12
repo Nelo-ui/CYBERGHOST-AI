@@ -28,14 +28,14 @@ static void w_str(FILE* f, const char* s) {
     fwrite(s, 1, n, f);
 }
 static void w_kv_str(FILE* f, const char* k, const char* v) {
-    w_str(f, k); w_u32(f, 11); w_str(f, v);
+    w_str(f, k); w_u32(f, 8); w_str(f, v);
 }
 static void w_kv_arr_str(FILE* f, const char* k, const Vec<Str>& v) {
-    w_str(f, k); w_u32(f, 12); w_u32(f, 11); w_u64(f, v.size());
+    w_str(f, k); w_u32(f, 9); w_u32(f, 8); w_u64(f, v.size());
     for (usize i = 0; i < v.size(); ++i) w_str(f, v[i].c_str());
 }
 static void w_kv_arr_i32(FILE* f, const char* k, const Vec<i32>& v) {
-    w_str(f, k); w_u32(f, 12); w_u32(f, 5); w_u64(f, v.size());
+    w_str(f, k); w_u32(f, 9); w_u32(f, 5); w_u64(f, v.size());
     for (usize i = 0; i < v.size(); ++i) w_i32(f, v[i]);
 }
 

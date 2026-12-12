@@ -22,6 +22,13 @@ struct ModelConfig {
     usize max_seq = 512;
     f32 rms_eps = 1e-5f;
     f32 rope_theta = 10000.0f;
+    // RoPE convention of the stored Q/K weights:
+    //   false = interleaved pairs (GGUF writers that permute: llama, ...)
+    //   true  = half-split (NeoX / HF rotate_half: qwen2, qwen3, phi, falcon, ...)
+    // Verified against llama.cpp (rope type NORM vs NEOX) on SmolLM2 and
+    // Qwen2.5-0.5B; the wrong style silently degrades generation from the
+    // second token onwards.
+    bool rope_neox = false;
     bool share_input_output_emb = true;
 };
 

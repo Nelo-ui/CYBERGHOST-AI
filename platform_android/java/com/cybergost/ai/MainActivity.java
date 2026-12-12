@@ -47,6 +47,8 @@ public class MainActivity extends Activity {
             "https://huggingface.co/Triangle104/SmolLM2-135M-Instruct-Q8_0-GGUF/resolve/main/smollm2-135m-instruct-q8_0.gguf";
     private static final String MODEL_LARGE_URL =
             "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q8_0.gguf";
+    private static final String MODEL_LARGE_URL_FALLBACK =
+            "https://huggingface.co/bartowski/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/Qwen2.5-0.5B-Instruct-Q8_0.gguf";
 
     private static final int COL_BG     = 0xff101014;
     private static final int COL_TEXT   = 0xffe6e6f0;
@@ -153,37 +155,41 @@ public class MainActivity extends Activity {
 
         LinearLayout row1 = new LinearLayout(this);
         row1.setOrientation(LinearLayout.HORIZONTAL);
-        row1.setPadding(0, px(6), 0, 0);
+        row1.setPadding(0, px(4), 0, 0);
         row1.addView(button("MODEL", v -> showModelDialog()), rowBtn());
         row1.addView(button("WEB", v -> showWebDialog()), rowBtn());
         row1.addView(button("EVOLVE", v -> showEvolveDialog()), rowBtn());
+        row1.addView(button("STOP", v -> Engine.stop()), rowBtn());
+        row1.addView(button("CLEAR", v -> doClear()), rowBtn());
         root.addView(row1);
-
-        LinearLayout row2 = new LinearLayout(this);
-        row2.setOrientation(LinearLayout.HORIZONTAL);
-        row2.setPadding(0, px(6), 0, 0);
-        row2.addView(button("STOP", v -> Engine.stop()), rowBtn());
-        row2.addView(button("CLEAR", v -> doClear()), rowBtn());
-        root.addView(row2);
         return root;
     }
 
     private LinearLayout.LayoutParams rowBtn() {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        lp.setMargins(px(3), 0, px(3), 0);
+        lp.setMargins(px(2), 0, px(2), 0);
         return lp;
     }
 
     private Button button(String label, View.OnClickListener onClick) {
         Button b = new Button(this);
         b.setText(label);
-        b.setTextSize(12f);
+        b.setTextSize(11f);
         b.setAllCaps(false);
         b.setTextColor(COL_TEXT);
+        // Compact phone-sized buttons: strip the framework's oversized
+        // minWidth/minHeight/font padding that made controls huge on phones.
+        b.setMinWidth(0);
+        b.setMinimumWidth(0);
+        b.setMinHeight(0);
+        b.setMinimumHeight(0);
+        b.setIncludeFontPadding(false);
+        b.setPadding(px(8), px(7), px(8), px(7));
+        b.setSingleLine(true);
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(COL_BTN);
-        bg.setCornerRadius(px(8));
+        bg.setCornerRadius(px(6));
         bg.setStroke(px(1), 0xff3d3d58);
         b.setBackground(bg);
         b.setOnClickListener(onClick);
@@ -266,6 +272,9 @@ public class MainActivity extends Activity {
         if ("error".equals(newPhase)) {
             header.setText("ERROR: " + modelField);
             header.setTextColor(COL_ERROR);
+            showErrorOnce("ERROR: " + modelField
+                    + "\n-> If this happened while loading a model, tap MODEL "
+                    + "and pick it again (or re-download it).");
         } else if (!generating) {
             if ("ready".equals(newPhase)) {
                 header.setText("READY · " + modelField + " · "
@@ -290,6 +299,14 @@ public class MainActivity extends Activity {
         }
         chatLog.setText(sb.toString());
         scroller.post(() -> scroller.fullScroll(View.FOCUS_DOWN));
+    }
+
+    private String lastErrorShown = null;
+
+    private void showErrorOnce(String msg) {
+        if (msg.equals(lastErrorShown)) return;
+        lastErrorShown = msg;
+        appendLine("\u26a0 " + msg);
     }
 
     private void appendLine(String s) {
@@ -351,7 +368,7 @@ public class MainActivity extends Activity {
                             new String[]{MODEL_SMALL_URL, MODEL_SMALL_URL_FALLBACK},
                             "smollm2-135m-instruct-q8_0.gguf");
                     else if ("dl_large".equals(a)) downloadModel(
-                            new String[]{MODEL_LARGE_URL},
+                            new String[]{MODEL_LARGE_URL, MODEL_LARGE_URL_FALLBACK},
                             "qwen2.5-0.5b-instruct-q8_0.gguf");
                     else Engine.loadModel(a);
                 })
@@ -359,12 +376,31 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    private static boolean looksLikeGguf(File f) {
+        java.io.RandomAccessFile r = null;
+        try {
+            r = new java.io.RandomAccessFile(f, "r");
+            byte[] magic = new byte[4];
+            if (r.read(magic) != 4) return false;
+            return magic[0] == 'G' && magic[1] == 'G' && magic[2] == 'U' && magic[3] == 'F';
+        } catch (Exception e) {
+            return false;
+        } finally {
+            if (r != null) try { r.close(); } catch (Exception ignored) {}
+        }
+    }
+
     private void downloadModel(String[] urls, String name) {
         File dest = new File(modelsDir, name);
         if (dest.exists() && dest.length() > 1024 * 1024) {
-            Engine.loadModel(dest.getAbsolutePath());
-            toast("Model already downloaded — loading");
-            return;
+            if (looksLikeGguf(dest)) {
+                Engine.loadModel(dest.getAbsolutePath());
+                toast("Model already downloaded — loading");
+            } else {
+                appendLine("⚠ Corrupt model file on disk (" + name
+                        + ") — re-downloading…");
+                dest.delete();
+            }
         }
 
         LinearLayout box = new LinearLayout(this);
@@ -436,22 +472,28 @@ public class MainActivity extends Activity {
                     err = e.toString();
                 }
             }
-            final boolean fok = ok;
-            final String ferr = err;
-            if (ok) {
-                if (tmp.renameTo(dest) || dest.exists()) {
-                    Engine.loadModel(dest.getAbsolutePath());
+            final boolean fok0 = ok;
+            if (fok0) {
+                if (!looksLikeGguf(tmp)) {
+                    err = "file is not a valid GGUF model";
+                    tmp.delete();
+                } else if (!tmp.renameTo(dest) && !dest.exists()) {
+                    err = "could not finalize the downloaded file";
                 } else {
-                    ui.post(() -> status.setText("Failed to finalize file"));
+                    Engine.loadModel(dest.getAbsolutePath());
                 }
             }
+            final boolean fok = fok0 && err == null;
+            final String ferr = err;
             ui.post(() -> {
                 if (fok) {
                     status.setText("Downloaded — loading model…");
                     try { dlg.dismiss(); } catch (Throwable ignored) {}
                 } else {
-                    status.setText("Download failed: " + ferr
-                            + "\nCheck internet and try again.");
+                    String msg = "Download failed: " + ferr
+                            + "\nCheck internet and try again.";
+                    status.setText(msg);
+                    showErrorOnce("⚠ " + msg);
                 }
             });
         }, "cg-dl").start();

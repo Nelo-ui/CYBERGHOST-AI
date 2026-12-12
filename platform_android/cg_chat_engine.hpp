@@ -291,10 +291,38 @@ private:
             detok(one, &part);
             pthread_mutex_lock(&mu_);
             reply_.append(part);
+            // Text-level stop: small models often emit the ChatML markers (or
+            // a new "User:" turn) as plain text; cut the reply there.
+            const char* rp = reply_.c_str();
+            const char* cut = nullptr;
+            const char* stops[3];
+            int n_stops = 0;
+            if (bpe_) {
+                stops[n_stops++] = "<|im_end|>";
+                stops[n_stops++] = "<|im_start|>";
+            } else {
+                stops[n_stops++] = "\nUser:";
+            }
+            stops[n_stops] = nullptr;
+            for (int si = 0; si < n_stops; ++si) {
+                const char* h = strstr(rp, stops[si]);
+                if (h && (!cut || h < cut)) cut = h;
+            }
+            if (cut) {
+                usize k = (usize)(cut - rp);
+                while (k > 0 && (rp[k - 1] == '\n' || rp[k - 1] == ' ' ||
+                                 rp[k - 1] == '\r' || rp[k - 1] == '\t')) --k;
+                Str trimmed;
+                trimmed.assign(rp, k);
+                reply_.clear();
+                reply_.append(trimmed);
+            }
             u64 dt = now_ns_() / 1000000ull - t0;
             if (dt > 0) tps_ = (usize)((u64)n_gen * 1000ull / dt);
             gen_count_ = n_gen;
+            bool stop_now = (cut != nullptr);
             pthread_mutex_unlock(&mu_);
+            if (stop_now) break;
             lg = model_.forward(next);
         }
 

@@ -37,21 +37,21 @@ static void w_kv_u32(FILE* f, const char* k, u32 v) {
     w_str(f, k); w_u32(f, 4); w_u32(f, v);
 }
 static void w_kv_f32(FILE* f, const char* k, f32 v) {
-    w_str(f, k); w_u32(f, 8); w_f32(f, v);
+    w_str(f, k); w_u32(f, 6); w_f32(f, v);
 }
 static void w_kv_str(FILE* f, const char* k, const char* v) {
-    w_str(f, k); w_u32(f, 11); w_str(f, v);
+    w_str(f, k); w_u32(f, 8); w_str(f, v);
 }
 static void w_kv_arr_str(FILE* f, const char* k, const Vec<Str>& v) {
-    w_str(f, k); w_u32(f, 12); w_u32(f, 11); w_u64(f, v.size());
+    w_str(f, k); w_u32(f, 9); w_u32(f, 8); w_u64(f, v.size());
     for (usize i = 0; i < v.size(); ++i) w_str(f, v[i].c_str());
 }
 static void w_kv_arr_f32(FILE* f, const char* k, const Vec<f32>& v) {
-    w_str(f, k); w_u32(f, 12); w_u32(f, 8); w_u64(f, v.size());
+    w_str(f, k); w_u32(f, 9); w_u32(f, 6); w_u64(f, v.size());
     for (usize i = 0; i < v.size(); ++i) w_f32(f, v[i]);
 }
 static void w_kv_arr_i32(FILE* f, const char* k, const Vec<i32>& v) {
-    w_str(f, k); w_u32(f, 12); w_u32(f, 5); w_u64(f, v.size());
+    w_str(f, k); w_u32(f, 9); w_u32(f, 5); w_u64(f, v.size());
     for (usize i = 0; i < v.size(); ++i) w_i32(f, v[i]);
 }
 

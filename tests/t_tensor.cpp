@@ -120,7 +120,7 @@ int main() {
         };
         auto wkv_i64 = [&](const char* k, i64 v) {
             wstr(k);
-            u32 ty = 7;  // I64
+            u32 ty = 11;  // I64
             fwrite(&ty, 4, 1, fp);
             fwrite(&v, 8, 1, fp);
         };

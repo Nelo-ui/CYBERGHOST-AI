@@ -15,6 +15,22 @@ namespace te {
 
 void TransformerModel::rope(f32* v, usize n_rot, usize position) {
     const usize hd = cfg_.head_dim;
+    if (cfg_.rope_neox) {
+        // Half-split (NeoX / HF rotate_half): rotate (v[i], v[i+hd/2]).
+        for (usize h = 0; h < n_rot; h += hd) {
+            for (usize i = 0; i < hd / 2; ++i) {
+                const f32 ang = (f32)position * inv_freq_[i];
+                const f32 c = cosf(ang), s = sinf(ang);
+                f32* lo = v + h + i;
+                f32* hi = v + h + i + hd / 2;
+                const f32 a = *lo, b = *hi;
+                *lo = a * c - b * s;
+                *hi = b * c + a * s;
+            }
+        }
+        return;
+    }
+    // Interleaved (GPT-J / llama.cpp NORM): rotate (v[i], v[i+1]).
     for (usize i = 0; i < n_rot; i += 2) {
         const f32 freq = inv_freq_[(i % hd) / 2];
         const f32 ang = (f32)position * freq;
@@ -55,6 +71,16 @@ bool TransformerModel::load_gguf(const char* path, Str* err) {
             arch[a->s.size()] = 0;
         }
     }
+    // RoPE convention per family: writers of these GGUF architectures store
+    // Q/K unpermuted, so the half-split (NeoX) rotation must be applied.
+    // Everything else (llama, gemma, ...) uses the interleaved rotation.
+    static const char* kNeoxArcs[] = {
+        "qwen2", "qwen3", "phi2", "phi3", "falcon", "stablelm",
+        "olmo", "granite", "cohere", "dbrx", "starcoder2",
+    };
+    for (usize i = 0; i < sizeof(kNeoxArcs) / sizeof(kNeoxArcs[0]); ++i)
+        if (strcmp(arch, kNeoxArcs[i]) == 0) cfg_.rope_neox = true;
+
     char key[96];
     auto akv = [&](const char* suffix, u64 def) {
         snprintf(key, sizeof key, "%s.%s", arch, suffix);
@@ -91,6 +117,11 @@ bool TransformerModel::load_gguf(const char* path, Str* err) {
         if (err) *err = "GGUF: bad token_embd";
         return false;
     }
+    // Some writers omit <arch>.vocab_size (e.g. Qwen2.5-0.5B); the real
+    // vocabulary is the embedding row count. The sampler and logits both
+    // index this, so a stale default here corrupts generation.
+    if (tok_emb_.rows() > cfg_.vocab_size)
+        cfg_.vocab_size = tok_emb_.rows();
     out_norm_ = f.load_tensor("output_norm", err);
     if (!out_norm_.data() || out_norm_.size() != cfg_.d_model) {
         if (err) *err = "GGUF: bad output_norm";
@@ -366,3 +397,4 @@ u32 Sampler::sample(const f32* logits, usize vocab,
 
 } // namespace te
 } // namespace cg
+

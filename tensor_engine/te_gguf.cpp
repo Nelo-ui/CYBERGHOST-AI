@@ -100,19 +100,22 @@ bool GgufFile::open(const char* path, Str* err) {
         u32 vt = 0;
         if (!c.u32_(&vt)) return false;
         switch (vt) {
+            // GGUF spec metadata value types:
+            // 0 u8, 1 i8, 2 u16, 3 i16, 4 u32, 5 i32, 6 f32, 7 bool,
+            // 8 string, 9 array, 10 u64, 11 i64, 12 f64.
             case 0: { u8 v;  if (!c.u8_(&v))  return false; kv.vt = GgufKv::VT::U8;  kv.u = v; kv.i = (i64)(i8)v; break; }
             case 1: { u8 v;  if (!c.u8_(&v))  return false; kv.vt = GgufKv::VT::I8;  kv.i = (i64)(i8)v; kv.u = (u64)kv.i; break; }
             case 2: { u16 v; if (!c.u16_(&v)) return false; kv.vt = GgufKv::VT::U16; kv.u = v; kv.i = (i64)(i16)v; break; }
             case 3: { u16 v; if (!c.u16_(&v)) return false; kv.vt = GgufKv::VT::I16; kv.i = (i64)(i16)v; kv.u = (u64)kv.i; break; }
             case 4: { u32 v; if (!c.u32_(&v)) return false; kv.vt = GgufKv::VT::U32; kv.u = v; kv.i = (i64)(i32)v; break; }
             case 5: { u32 v; if (!c.u32_(&v)) return false; kv.vt = GgufKv::VT::I32; kv.i = (i64)(i32)v; kv.u = (u64)kv.i; break; }
-            case 6: { u64 v; if (!c.u64_(&v)) return false; kv.vt = GgufKv::VT::U64; kv.u = v; kv.i = (i64)v; break; }
-            case 7: { u64 v; if (!c.u64_(&v)) return false; kv.vt = GgufKv::VT::I64; kv.i = (i64)v; kv.u = (u64)kv.i; break; }
-            case 8: { f32 v; if (!c.f32_(&v)) return false; kv.vt = GgufKv::VT::F32; kv.f = v; break; }
-            case 9: { f64 v; if (!c.f64_(&v)) return false; kv.vt = GgufKv::VT::F64; kv.f = v; break; }
-            case 10:{ u8 v;  if (!c.u8_(&v))  return false; kv.vt = GgufKv::VT::Bool; kv.b = v != 0; break; }
-            case 11:{          if (!c.str(&kv.s)) return false; kv.vt = GgufKv::VT::Str; break; }
-            case 12: {
+            case 6: { f32 v; if (!c.f32_(&v)) return false; kv.vt = GgufKv::VT::F32; kv.f = v; break; }
+            case 7: { u8 v;  if (!c.u8_(&v))  return false; kv.vt = GgufKv::VT::Bool; kv.b = v != 0; break; }
+            case 8: {          if (!c.str(&kv.s)) return false; kv.vt = GgufKv::VT::Str; break; }
+            case 10:{ u64 v; if (!c.u64_(&v)) return false; kv.vt = GgufKv::VT::U64; kv.u = v; kv.i = (i64)v; break; }
+            case 11:{ u64 v; if (!c.u64_(&v)) return false; kv.vt = GgufKv::VT::I64; kv.i = (i64)v; kv.u = (u64)kv.i; break; }
+            case 12:{ f64 v; if (!c.f64_(&v)) return false; kv.vt = GgufKv::VT::F64; kv.f = v; break; }
+            case 9: {
                 // Array: u32 elem type, u64 count, then flat elements. Nested
                 // arrays are not produced by any known writer and are rejected.
                 kv.vt = GgufKv::VT::Arr;
@@ -133,12 +136,12 @@ bool GgufFile::open(const char* path, Str* err) {
                         case 3: { u16 v; if (!c.u16_(&v)) return false; el.vt = GgufKv::VT::I16; el.i = (i64)(i16)v; el.u = (u64)el.i; break; }
                         case 4: { u32 v; if (!c.u32_(&v)) return false; el.vt = GgufKv::VT::U32; el.u = v; el.i = (i64)(i32)v; break; }
                         case 5: { u32 v; if (!c.u32_(&v)) return false; el.vt = GgufKv::VT::I32; el.i = (i64)(i32)v; el.u = (u64)el.i; break; }
-                        case 6: { u64 v; if (!c.u64_(&v)) return false; el.vt = GgufKv::VT::U64; el.u = v; el.i = (i64)v; break; }
-                        case 7: { u64 v; if (!c.u64_(&v)) return false; el.vt = GgufKv::VT::I64; el.i = (i64)v; el.u = (u64)el.i; break; }
-                        case 8: { f32 v; if (!c.f32_(&v)) return false; el.vt = GgufKv::VT::F32; el.f = v; break; }
-                        case 9: { f64 v; if (!c.f64_(&v)) return false; el.vt = GgufKv::VT::F64; el.f = v; break; }
-                        case 10:{ u8 v;  if (!c.u8_(&v))  return false; el.vt = GgufKv::VT::Bool; el.b = v != 0; break; }
-                        case 11:{          if (!c.str(&el.s)) return false; el.vt = GgufKv::VT::Str; break; }
+                        case 6: { f32 v; if (!c.f32_(&v)) return false; el.vt = GgufKv::VT::F32; el.f = v; break; }
+                        case 7: { u8 v;  if (!c.u8_(&v))  return false; el.vt = GgufKv::VT::Bool; el.b = v != 0; break; }
+                        case 8: {          if (!c.str(&el.s)) return false; el.vt = GgufKv::VT::Str; break; }
+                        case 10:{ u64 v; if (!c.u64_(&v)) return false; el.vt = GgufKv::VT::U64; el.u = v; el.i = (i64)v; break; }
+                        case 11:{ u64 v; if (!c.u64_(&v)) return false; el.vt = GgufKv::VT::I64; el.i = (i64)v; el.u = (u64)el.i; break; }
+                        case 12:{ f64 v; if (!c.f64_(&v)) return false; el.vt = GgufKv::VT::F64; el.f = v; break; }
                         default:
                             if (err) *err = "GGUF: unsupported array element type";
                             return false;
@@ -203,6 +206,12 @@ const GgufKv* GgufFile::kv(const char* key) const {
 const GgufTensorInfo* GgufFile::tensor_info(const char* name) const {
     for (usize i = 0; i < infos_.size(); ++i)
         if (infos_[i].name == name) return &infos_[i];
+    // Real-world GGUF writers suffix tensor names with ".weight"; the engine
+    // asks for the bare logical name (token_embd, blk.N.attn_q, ...).
+    char with_weight[160];
+    snprintf(with_weight, sizeof with_weight, "%s.weight", name);
+    for (usize i = 0; i < infos_.size(); ++i)
+        if (infos_[i].name == with_weight) return &infos_[i];
     return nullptr;
 }
 
