@@ -12,7 +12,7 @@ Every push to CI publishes ready-to-run binaries:
 
 | Platform | Download |
 |---|---|
-| Android (APK) | **[Direct install: CYBERGHOST-AI-universal.apk](https://github.com/Nelo-ui/CYBERGHOST-AI/releases/download/apk-v23/CYBERGHOST-AI-0.1.0-universal.apk)** — transfer to device and open, or `adb install -r` (universal: arm64-v8a, armeabi-v7a, x86_64; Android 5.0+) |
+| Android (APK) | **[Direct install: CYBERGHOST-AI-universal.apk](https://github.com/Nelo-ui/CYBERGHOST-AI/releases/download/apk-v24/CYBERGHOST-AI-0.1.0-universal.apk)** — transfer to device and open, or `adb install -r` (universal: arm64-v8a, armeabi-v7a, x86_64; Android 5.0+) |
 | Windows (x86_64, static exe) | **[Windows releases](https://github.com/Nelo-ui/CYBERGHOST-AI/releases)** — pick the newest `win-v<N>` tag, download `cybergost-ai-windows-x86_64.zip`, extract, run `cybergost-ai.exe` |
 | Linux (tarball) | Build artifacts on each run under **Actions > linux-build**, or `bash scripts/build.sh` |
 
@@ -95,7 +95,7 @@ Or the classic path: `make` / `make test`.
 CI also builds and publishes:
 - a Linux tarball (`CYBERGHOST-AI-linux`) as a workflow artifact;
 - a signed, installable **Android APK** as a GitHub pre-release on every
-  build (latest: [apk-v23](https://github.com/Nelo-ui/CYBERGHOST-AI/releases/tag/apk-v23));
+  build (latest: [apk-v24](https://github.com/Nelo-ui/CYBERGHOST-AI/releases/tag/apk-v24));
 - a **Windows x86_64 exe** as a `win-v<N>` pre-release on every build
   (see the [Releases page](https://github.com/Nelo-ui/CYBERGHOST-AI/releases)).
 
@@ -117,8 +117,8 @@ are all C++; Java only renders and does TLS networking.
 APK install link (latest CI build):
 newest `apk-v<N>` pre-release (universal: arm64-v8a + armeabi-v7a + x86_64,
 Android 5.0+), e.g.
-[apk-v23](https://github.com/Nelo-ui/CYBERGHOST-AI/releases/tag/apk-v23),
-direct: [download the APK](https://github.com/Nelo-ui/CYBERGHOST-AI/releases/download/apk-v23/CYBERGHOST-AI-0.1.0-universal.apk).
+[apk-v24](https://github.com/Nelo-ui/CYBERGHOST-AI/releases/tag/apk-v24),
+direct: [download the APK](https://github.com/Nelo-ui/CYBERGHOST-AI/releases/download/apk-v24/CYBERGHOST-AI-0.1.0-universal.apk).
 Sideload: transferir para o dispositivo e abrir, ou `adb install -r`.
 
 ### Using the assistant on the phone
