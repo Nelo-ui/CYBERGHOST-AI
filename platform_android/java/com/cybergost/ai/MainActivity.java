@@ -159,9 +159,14 @@ public class MainActivity extends Activity {
         row1.addView(button("MODEL", v -> showModelDialog()), rowBtn());
         row1.addView(button("WEB", v -> showWebDialog()), rowBtn());
         row1.addView(button("EVOLVE", v -> showEvolveDialog()), rowBtn());
-        row1.addView(button("STOP", v -> Engine.stop()), rowBtn());
-        row1.addView(button("CLEAR", v -> doClear()), rowBtn());
         root.addView(row1);
+
+        LinearLayout row2 = new LinearLayout(this);
+        row2.setOrientation(LinearLayout.HORIZONTAL);
+        row2.setPadding(0, px(4), 0, 0);
+        row2.addView(button("STOP", v -> Engine.stop()), rowBtn());
+        row2.addView(button("CLEAR", v -> doClear()), rowBtn());
+        root.addView(row2);
         return root;
     }
 
@@ -376,6 +381,22 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    private static String friendlyError(String raw) {
+        if (raw == null) return "unknown error";
+        if (raw.contains("UnknownHostException"))
+            return "the phone has no internet right now.\n"
+                 + "Check Wi-Fi / mobile data. If you use Private DNS,\n"
+                 + "set it to Automatic (Settings › Network › Private DNS).";
+        if (raw.contains("SocketTimeoutException") || raw.contains("timed out"))
+            return "the connection timed out (network too slow or blocking).\n"
+                 + "Try another Wi-Fi or mobile data.";
+        if (raw.contains("ConnectException"))
+            return "connection refused by the network.";
+        if (raw.contains("SSLException") || raw.contains("SSL"))
+            return "secure connection problem (check date/time of the phone).";
+        return raw;
+    }
+
     private static boolean looksLikeGguf(File f) {
         java.io.RandomAccessFile r = null;
         try {
@@ -421,6 +442,10 @@ public class MainActivity extends Activity {
                 .setView(box)
                 .setNegativeButton("Background", null)
                 .create();
+        dlg.setButton(AlertDialog.BUTTON_POSITIVE, "Retry", (d, w) -> {
+            try { dlg.dismiss(); } catch (Throwable ignored) {}
+            downloadModel(urls, name);
+        });
         dlg.show();
 
         new Thread(() -> {
@@ -490,10 +515,12 @@ public class MainActivity extends Activity {
                     status.setText("Downloaded — loading model…");
                     try { dlg.dismiss(); } catch (Throwable ignored) {}
                 } else {
-                    String msg = "Download failed: " + ferr
-                            + "\nCheck internet and try again.";
+                    String friendly = friendlyError(ferr);
+                    String msg = "Download failed — " + friendly
+                            + "\n\nTip: tap Retry, or download the file with your "
+                            + "browser and tap MODEL to load it from Downloads.";
                     status.setText(msg);
-                    showErrorOnce("⚠ " + msg);
+                    showErrorOnce("⚠ " + msg + "\n(raw: " + ferr + ")");
                 }
             });
         }, "cg-dl").start();
