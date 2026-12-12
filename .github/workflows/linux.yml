@@ -1,0 +1,37 @@
+name: linux-build
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - 'vibe/**'
+    paths-ignore:
+      - '**.md'
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build and test
+        run: bash scripts/build.sh
+
+      - name: Package plug-and-play binary
+        run: |
+          mkdir -p pkg/cybergost-ai
+          cp build/cg_main pkg/cybergost-ai/
+          cp README.md pkg/cybergost-ai/
+          cp Makefile pkg/cybergost-ai/
+          tar -C pkg -czf cybergost-ai-linux-x86_64.tar.gz cybergost-ai
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CYBERGHOST-AI-linux
+          path: cybergost-ai-linux-x86_64.tar.gz
+          if-no-files-found: error
